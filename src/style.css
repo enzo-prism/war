@@ -1674,3 +1674,53 @@ a.save {
     overflow-wrap: anywhere;
   }
 }
+
+#jumps #finisher,
+#outcome #last-finish {
+  color: #ffc1a1;
+  border: 1px solid #cd6a44aa;
+  background: linear-gradient(115deg, #471b16ee, #1d1315f2);
+}
+#jumps #finisher:hover,
+#outcome #last-finish:hover {
+  border-color: #ffb079;
+  color: #fff;
+}
+#outcome #last-finish {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin: 0 auto 12px;
+  font-size: 16px;
+}
+#last-finish svg {
+  width: 17px;
+}
+#highlight.elimination {
+  color: #ffe7cc;
+  border: 1px solid #e98f5899;
+  background: linear-gradient(105deg, #47170beb, #211619ed 72%);
+  box-shadow: 0 3px 22px #1b000036;
+  font-weight: 700;
+  letter-spacing: 0.015em;
+  max-width: min(60vw, 600px);
+  width: max-content;
+}
+@media (max-width: 660px) {
+  #highlight.elimination {
+    left: 10px;
+    transform: none;
+    width: auto;
+    max-width: calc(100vw - 76px);
+    font-size: 14px;
+  }
+}
+@media (max-height: 500px) {
+  #jumps {
+    gap: 3px;
+  }
+  #jumps button {
+    height: 31px;
+  }
+}

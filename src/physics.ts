@@ -1,5 +1,6 @@
 // A small position-based dynamics solver run only for the first seconds
 // following a fatal impact. Points are in the victim's local facing frame.
+import type { releasePhysics } from "./finish.ts";
 export const physicsHz = 30;
 export const bones = [
   [0, 0.462, 0],
@@ -49,6 +50,7 @@ export function tumble(
   bearing: number,
   random: () => number,
   carry = { height: 0, x: 0, y: 0, z: 0 },
+  release?: ReturnType<typeof releasePhysics>,
 ) {
   const dt = 1 / physicsHz,
     frames = 66;
@@ -57,7 +59,33 @@ export function tumble(
     y += carry.height / height;
     const speed =
       velocity * (0.54 + (y - carry.height / height) * 0.91 + random() * 0.3);
-    const torn = j > 2 && j < 7 && force > 4.3 && random() < 0.34;
+    const torn = release
+      ? j === release.sever
+      : j > 2 && j < 7 && force > 4.3 && random() < 0.34;
+    if (release) {
+      const a = bearing + release.yaw;
+      const spin = release.spin * (y - carry.height / height - 0.51);
+      const outward = (torn ? 2.13 : 1) * release.forward;
+      const front =
+        outward * (0.7 + 0.46 * (y - carry.height / height)) + 0.21 * carry.z;
+      const side = spin + 0.22 * carry.x + release.spin * z;
+      const impulse = dt / height;
+      return {
+        x,
+        y,
+        z,
+        torn,
+        px: x - (Math.sin(a) * front + Math.cos(a) * side) * impulse,
+        py:
+          y -
+          (release.up +
+            0.22 * carry.y +
+            (torn ? 3.8 : 0.12) +
+            release.spin * x) *
+            impulse,
+        pz: z - (Math.cos(a) * front - Math.sin(a) * side) * impulse,
+      };
+    }
     const impulse = torn ? 2 : 1;
     const r = (random() - 0.5) * (torn ? 6 : 1.2);
     return {
@@ -81,6 +109,8 @@ export function tumble(
       q.py = q.y + (p.py - p.y) * 0.91;
       q.pz = q.z + (p.pz - p.z) * 0.91;
     }
+  // Use the same rest lengths even when different points leave at
+  // different velocities. The link to a detached head is dropped.
   const links = constraints
     .filter(([a, b]) => (!points[a].torn && !points[b].torn) || a - b === 4)
     .map(([a, b, stiffness]) => {

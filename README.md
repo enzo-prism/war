@@ -4,6 +4,12 @@
 
 A two-army 3D battle simulator for the browser. Send a Spartan phalanx against WWII tanks, put a dragon over a cavalry charge, or roll the dice for two surprise armies. Each side can field 100 units drawn from 89 types.
 
+## Finishers
+
+Start [a jungle sword duel](https://war-battlefield.vercel.app/?duel=13,14&map=jungle&seed=2223) or [an aerial fight at sunset](https://war-battlefield.vercel.app/?duel=nolan,mark&map=desert&light=dusk&seed=2223). Press **X** or tap **Next finisher** to watch the next elimination. At 1× the selected shot briefly slows around impact. A manually chosen speed or reduced motion skips this ramp. Pause before jumping to inspect the last instant before contact. At the results screen, **Last finisher** replays the final direct elimination at 0.5×.
+
+Every unit draws from a set of finishing moves. The animation depends on the attacker, the target, the kind of hit and the battle seed. Attackers can finish with a close-range sequence, a projectile, an existing team attack or a collision. A projectile can still land after its shooter falls. Simultaneous hits share the attacker's motion. Environmental deaths keep their own destruction effects. The replays include graphic stylized violence and dismemberment.
+
 ## Individual moves
 
 Try [Samurai vs Ninja](https://war-battlefield.vercel.app/?duel=13,14&map=jungle&seed=2223) or [Dragon vs Giant](https://war-battlefield.vercel.app/?duel=10,4&map=desert&seed=2223). In Matchups, expand **Combat moves** under either fighter to see all three options. Start the battle, slow to 0.25× and press **K**. Pause first to inspect the release just before the impact flash. Repeated taps cycle through landed techniques, including simultaneous trades. **J** still jumps to paired and team exchanges.
@@ -91,6 +97,7 @@ Try sending Anissa after a firing line, keeping Argall close to your front rank 
 | Mute all audio | Speaker in the upper right |
 | Reset camera | R or the circular arrow |
 | Pause or resume | Space |
+| Watch the next finisher | X or Next finisher |
 | Follow the next individual move | K or Next move |
 | Jump to a combat exchange | J or Next combo when available |
 | Jump to a collapse or fuel explosion | I or Next impact when available |
@@ -143,6 +150,7 @@ Add `profile=1` to any replay URL to enable GPU timing where available. Inspect 
 ## How the simulation works
 
 - `src/battle.ts` advances targeting, movement, pair separation, weapon cooldowns, projectile travel and damage at 15 fixed simulation ticks per second. A worker computes the full timeline before playback. Elimination wins, simultaneous elimination or reaching the three-minute limit with both sides alive is a draw.
+- `src/finish.ts` selects one of 64 finishers after lethal damage resolves. `src/finishPose.ts` combines shared pose tracks and root motion around the actual strike, yielding to an existing paired exchange. `src/finishTrails.ts` draws sweeping impact edges. `src/killcam.ts` follows the simulated chest after release.
 - `src/physics.ts` computes eleven-point humanoid falls with gravity, joint separation and ground friction at 30 Hz. Replays interpolate saved positions. Vehicles and creatures use procedural death animations.
 - `src/clash.ts` coordinates grabs, throws, reversals, aerial takedowns and counters. `src/powers.ts` defines 72 additional signature attacks and their target-dependent effects.
 - `src/destruction.ts` schedules shock propagation and secondary failures. `src/ruins.ts` builds structures from separate pieces. `src/fracture.ts` precomputes 24 Hz fragment motion with angular velocity, mass-weighted collisions and ground friction. `src/ground.ts` updates only the affected regions of the ground mesh.

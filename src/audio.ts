@@ -1,3 +1,4 @@
+import { finishes } from "./finish";
 import { footwork } from "./clash";
 import { hero } from "./cast";
 import type { PerspectiveCamera } from "three";
@@ -183,6 +184,20 @@ function playCue(
     voice(name, lvl * volume, pitch * p, pan, delay, length);
   }
   const spec = hero(k);
+  if (hit.finish && !windup) {
+    const { impact } = finishes[hit.finish];
+    play("thud", 0.46, 0.57, 0, 0.48);
+    if (impact === "edge" || impact === "rend" || impact === "skewer") {
+      play("cut", 0.45, 0.73, 0, 0.31);
+      play("steel", 0.27, 1.63, 0.04, 0.28);
+    } else if (impact === "shock" || impact === "frost" || impact === "void") {
+      play("steel", 0.39, 1.77, 0, 0.51);
+      play("flame", 0.31, 0.72, 0.06, 0.52);
+    } else if (impact === "slam" || impact === "smash" || impact === "launch") {
+      play("blast", 0.32, 0.66, 0, 0.35);
+      play("rubble", 0.32, 0.88, 0.14, 0.57);
+    } else play("mass", 0.22, 0.8, 0, 0.32);
+  }
   if (k >= 77 && k <= 88 && k !== 80 && k !== 82) {
     if (windup) {
       play("cut", 0.33, k === 77 ? 0.66 : k === 85 ? 1.54 : 1.04);

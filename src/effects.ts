@@ -1,3 +1,5 @@
+import { finishes } from "./finish";
+import { finishTrails } from "./finishTrails";
 import { poseSize, physicsHz } from "./physics";
 import { ground } from "./ground";
 import { signature } from "./powers";
@@ -10,6 +12,12 @@ import * as T from "three";
 import { type Replay, type Fighter, hz, stride, types } from "./battle.ts";
 const Y = new T.Vector3(0, 1, 0);
 export function effects(scene: T.Scene, camera: T.Camera) {
+  const arcs = finishTrails(scene);
+  const drops = new T.InstancedMesh(
+    new T.SphereGeometry(0.5, 6, 4),
+    new T.MeshStandardMaterial({ roughness: 0.29, metalness: 0.04 }),
+    4400,
+  );
   const rings = new T.InstancedMesh(
     new T.TorusGeometry(1, 0.021, 5, 36),
     new T.MeshBasicMaterial(),
@@ -80,7 +88,7 @@ export function effects(scene: T.Scene, camera: T.Camera) {
   const p = new T.Object3D(),
     color = new T.Color(),
     dir = new T.Vector3();
-  for (const m of [debris, trails, plume, mark, rings, crystals]) {
+  for (const m of [drops, debris, trails, plume, mark, rings, crystals]) {
     m.setColorAt(0, new T.Color());
     m.frustumCulled = false;
     scene.add(m);
@@ -309,30 +317,216 @@ export function effects(scene: T.Scene, camera: T.Camera) {
     }
   }
   // Reconstruct flight, then place an elongated stain exactly at the ground intercept.
+  function execute(
+    a: Strike,
+    age: number,
+    mechanical: boolean,
+    frame: Float32Array,
+  ) {
+    const { hit: h, kind: k, x, y, z, dx, dz } = a;
+    const { impact, path } = finishes[h.finish!];
+    const tint = hero(k)?.tint ?? (mechanical ? "#ffc473" : "#ffedc3");
+    const side = h.hand ?? 1;
+    const force =
+      impact === "slam" || impact === "smash" || impact === "launch";
+    const magic = impact === "void" || impact === "shock" || impact === "frost";
+    const raw =
+      !mechanical &&
+      impact !== "burn" &&
+      impact !== "frost" &&
+      impact !== "void";
+    const f = frame[h.to * stride],
+      g = frame[h.to * stride + 1];
+    arcs.emit(a, age);
+    if (age < 0) {
+      const pre = ease(-0.45, -0.055, age);
+      if (
+        impact === "void" ||
+        impact === "shock" ||
+        h.finish === "web" ||
+        h.finish === "whip"
+      ) {
+        for (let i = 0; i < 3; i++) {
+          const angle = age * 11 + 2.094 * i;
+          const r = (0.73 + a.targetRadius) * (1 - 0.73 * pre);
+          const px = f + Math.cos(angle) * r,
+            pz = g + Math.sin(angle) * r,
+            py = y + 0.46 * Math.sin(angle * 2);
+          if (impact === "shock" && age > -0.19)
+            bolt(px, py, pz, x, y, z, age + i, tint, 0.018);
+          else
+            streak(
+              px,
+              py,
+              pz,
+              -Math.sin(angle),
+              0.39,
+              Math.cos(angle),
+              0.61 * pre,
+              0.034 * pre,
+              tint,
+              3,
+            );
+        }
+      }
+      if (path === "behind" || path === "orbit") {
+        for (let i = 0; i < 5; i++) {
+          const q = side * (Math.PI * pre - i * 0.12);
+          puff(
+            f - 0.85 * Math.sin(q),
+            0.14,
+            g - 0.85 * Math.cos(q),
+            0.48,
+            0.17 * pre,
+            soil,
+          );
+        }
+      }
+      return;
+    }
+    const heat = 1 - ease(0.01, 0.28, age);
+    const r = a.targetRadius;
+    if (
+      age < 0.26 &&
+      (mechanical ||
+        impact === "pierce" ||
+        impact === "skewer" ||
+        impact === "edge")
+    ) {
+      sparks(a, age, mechanical ? 19 : 6, mechanical ? 1.67 : 0.87);
+      if (mechanical) flash(x, y, z, 12 * heat, 2.7, true, "#ff8037");
+    }
+    if (impact === "shock" && age < 0.39) {
+      for (let i = 0; i < 4; i++) {
+        const q = i * 1.57 + age * 3;
+        bolt(
+          x,
+          y,
+          z,
+          f + Math.sin(q) * (r + 0.88),
+          i === 0 ? y + 1.48 : 0.14,
+          g + Math.cos(q) * (r + 0.88),
+          age + i,
+          tint,
+          0.037 * (1 - age / 0.39),
+        );
+      }
+    }
+    if (impact === "burn" || impact === "burst") {
+      for (let i = 0; i < 9; i++) {
+        const q = i * 2.4,
+          t = age - i * 0.036;
+        if (t < 0 || t > 0.61) continue;
+        const u = 1 - t / 0.61;
+        puff(
+          x + t * 1.54 * Math.sin(q),
+          y + t * 2.1,
+          z + t * 1.54 * Math.cos(q),
+          0.3 + 1.03 * t,
+          0.76 * u,
+          t > 0.25 ? "#5a3524" : "#ff6727",
+          t > 0.25 ? 1 : 3,
+          i + t,
+        );
+      }
+    }
+    if (magic && age < 0.58) {
+      for (let i = 0; i < 14; i++) {
+        const q = i * 2.399,
+          u = 1 - age / 0.58;
+        const d =
+          impact === "void"
+            ? u * (r + 0.62)
+            : age * (2.6 + 1.17 * Math.sin(12 * i));
+        p.position.set(
+          x + Math.cos(q) * d,
+          Math.max(0.05, y + d * Math.sin(q * 3) - age * age * 2.4),
+          z + Math.sin(q) * d,
+        );
+        p.rotation.set(q + age * 6, q * 0.82, age * 8);
+        p.scale.set(0.039 * u, 0.17 * u, 0.063 * u);
+        draw(crystals, impact === "frost" ? "#a4e7ff" : tint, 2.38);
+      }
+    }
+    if (force && age < 0.62) {
+      const lift = impact === "launch";
+      for (let i = 0; i < 12; i++) {
+        const q = i * 2.4;
+        const d = 0.13 + age * (2.44 + 0.72 * Math.cos(q * 9));
+        const vx = Math.sin(q),
+          vz = Math.cos(q);
+        const c = 1 - age / 0.62;
+        puff(
+          f + d * vx,
+          Math.max(0.09, (lift ? 0.92 : 0.26) * age),
+          g + d * vz,
+          0.12 + 0.72 * d,
+          0.46 * c,
+          soil,
+          1,
+          q + age,
+        );
+        if (age < 0.19) {
+          const k = i * 0.521;
+          const up = lift ? 1.41 + 0.45 * Math.sin(k) : Math.sin(k) * 0.84;
+          streak(
+            x + vx * d,
+            y + up * d,
+            z + vz * d,
+            vx,
+            up,
+            vz,
+            0.77 * heat,
+            0.014 * heat,
+            tint,
+            2,
+          );
+        }
+      }
+      if (impact === "slam") burst(f, 0.1, g, age, 19, soil, 1.97);
+    }
+    if (
+      raw &&
+      (impact === "rend" ||
+        impact === "edge" ||
+        impact === "skewer" ||
+        force) &&
+      age < 0.43
+    ) {
+      for (let j = 0; j < 4; j++) {
+        const q = j * 2.39;
+        puff(
+          x + age * (dx + Math.cos(q)),
+          y + age * (0.84 + Math.sin(q)),
+          z + age * (dz + Math.sin(q)),
+          0.19 + age * 1.7,
+          0.28 * (1 - age / 0.43),
+          "#771018",
+          0.72,
+          j + age,
+        );
+      }
+    }
+  }
+
   function spray(a: Strike, t: number) {
     const { x, y, z, dx, dz, fatal } = a;
-    const power = fatal ? 1.33 : 0.66 + a.strength * 0.37;
+    const power = fatal ? 1.59 : 0.66 + a.strength * 0.37;
     const seed = x * 981 + z * 31 + a.hit.launch;
-    for (let i = 0; i < (fatal ? 26 : 10); i++) {
+    for (let i = 0; i < (fatal ? 53 : 10); i++) {
       const rnd = fract(Math.sin(seed + i * 48.34) * 7823);
       const theta = i * 2.4 + seed;
       const sx = power * (dx * (1.18 + 2.41 * rnd) + Math.sin(theta) * 1.41),
         sz = power * (dz * (1.18 + 2.41 * rnd) + Math.cos(theta) * 1.41);
       const speed = power * (0.45 + 2.94 * rnd);
       const land = (speed + Math.sqrt(speed * speed + 19.62 * y)) / 9.81;
-      const size = (0.012 + 0.036 * rnd) * power;
+      const size = (0.006 + 0.026 * rnd) * power;
       if (t < land) {
-        streak(
-          x + sx * t,
-          y + t * (speed - 4.905 * t),
-          z + sz * t,
-          sx,
-          speed - 9.81 * t,
-          sz,
-          size * 3,
-          size,
-          "#870606",
-        );
+        p.position.set(x + sx * t, y + t * (speed - 4.905 * t), z + sz * t);
+        dir.set(sx, speed - 9.81 * t, sz);
+        p.quaternion.setFromUnitVectors(Y, dir.normalize());
+        p.scale.set(size, size * (1 + 4.5 * Math.exp(-5 * t)), size);
+        draw(drops, i % 4 ? "#790511" : "#a50712");
       } else {
         p.position.set(x + sx * land, 0.009 + 0.002 * rnd, z + sz * land);
         p.rotation.set(0, Math.atan2(sx, sz), 0);
@@ -1112,6 +1306,8 @@ export function effects(scene: T.Scene, camera: T.Camera) {
     currentReplay = replay;
     currentTime = t;
     soil = ["#dfa875", "#e9f3ff", "#a19263"][biome];
+    arcs.reset();
+    drops.count = 0;
     blades.clear();
     for (const light of lights) light.intensity = 0;
     rings.count =
@@ -1346,6 +1542,8 @@ export function effects(scene: T.Scene, camera: T.Camera) {
           if (age < 0.24) sparks(a, age, 14, 1.62);
         }
       }
+      if (h.finish && age >= -0.46 && age <= 1)
+        execute(a, age, mechanical, frame);
       if (age > 1.93 && !fatal) {
         if (
           a.landed &&
@@ -1365,8 +1563,7 @@ export function effects(scene: T.Scene, camera: T.Camera) {
       if (
         age >= 0 &&
         a.landed &&
-        !guarded &&
-        !h.ward &&
+        (fatal || (!guarded && !h.ward)) &&
         !mechanical &&
         (fatal || age < 1.52) &&
         victim !== 16
@@ -1963,14 +2160,15 @@ export function effects(scene: T.Scene, camera: T.Camera) {
         1,
         z,
         age,
-        machine ? 28 : 14,
+        machine ? 28 : 5,
         machine ? "#ff8c14" : "#981e17",
-        machine ? 3.56 : 1.85,
+        machine ? 3.56 : 0.91,
       );
       if (machine) burst(x, 1, z, age, 18, "#454240", 2.62, true);
       burst(x, 0.09, z, age, 7, soil, 0.92, true);
     });
-    for (const m of [debris, trails, plume, mark, rings, crystals]) {
+    arcs.commit();
+    for (const m of [drops, debris, trails, plume, mark, rings, crystals]) {
       if (m.count > 0)
         for (const a of [m.instanceMatrix, m.instanceColor!]) {
           a.clearUpdateRanges();

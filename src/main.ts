@@ -1,8 +1,9 @@
+import { finishes } from "./finish";
 import { signature } from "./powers";
 import { beats, labels } from "./clash";
 import { weaponState } from "./weaponState";
 import { arsenal, tactics } from "./techniques";
-import { score, actionAt, reactionAt, type Strike } from "./motion";
+import { ease, score, actionAt, reactionAt, type Strike } from "./motion";
 import { matchup } from "./affinity";
 import { faction, factions, hero } from "./cast";
 import "@fontsource/anton/latin-400.css";
@@ -38,6 +39,7 @@ import {
   Maximize,
   Minimize,
   Zap,
+  Skull,
   SlidersHorizontal,
   Camera,
   Download,
@@ -91,6 +93,7 @@ const icons = {
   Maximize,
   Minimize,
   Zap,
+  Skull,
   SlidersHorizontal,
   Camera,
   Download,
@@ -239,9 +242,9 @@ function setup() {
 const clock = (v: number) =>
   Math.floor(v / 60) + ":" + String(Math.floor(v % 60)).padStart(2, "0");
 function playback() {
-  return `<div id="jumps">${plays.length ? '<button id="next-move" data-cmd="next-move" title="Jump to next move (K)" aria-label="Next move">' + icon("zap") + "<span>Next move</span></button>" : ""}${combos.length ? '<button id="combo" data-cmd="combo" aria-label="Next combo" title="Jump to next combo (J)">' + icon("swords") + "<span>Next combo</span></button>" : ""}${impacts.length ? '<button id="impact" data-cmd="impact" title="Jump to next impact (I)" aria-label="Next impact">' + icon("zap") + "<span>Next impact</span></button>" : ""}</div><div id="highlight" hidden></div><div id="score">${shield(0)}<b id="left"></b><span>VS</span><b id="right"></b>${shield(1)}</div>
+  return `<div id="jumps">${finishList.length ? '<button id="finisher" data-cmd="finisher" title="Jump to next finisher (X)" aria-label="Next finisher">' + icon("skull") + "<span>Next finisher</span></button>" : ""}${plays.length ? '<button id="next-move" data-cmd="next-move" title="Jump to next move (K)" aria-label="Next move">' + icon("zap") + "<span>Next move</span></button>" : ""}${combos.length ? '<button id="combo" data-cmd="combo" aria-label="Next combo" title="Jump to next combo (J)">' + icon("swords") + "<span>Next combo</span></button>" : ""}${impacts.length ? '<button id="impact" data-cmd="impact" title="Jump to next impact (I)" aria-label="Next impact">' + icon("zap") + "<span>Next impact</span></button>" : ""}</div><div id="highlight" hidden></div><div id="score">${shield(0)}<b id="left"></b><span>VS</span><b id="right"></b>${shield(1)}</div>
  <aside id="tracked" hidden><button id="inspect" data-cmd="inspect" title="Inspect fighter up close (V)" aria-label="Inspect fighter up close"><img alt=""></button><div><b></b><span></span><meter min="0" max="1"></meter></div>${btn("home", "x", "Stop following")}</aside>
- <div id="outcome" hidden><h2></h2><div></div><button data-cmd="again">${icon("rotate-ccw")}Replay</button><button class="gold" data-cmd="edit">New war</button></div>
+ <div id="outcome" hidden><h2></h2><div></div>${finishList.length ? '<button id="last-finish" data-cmd="last-finish">' + icon("skull") + "Last finisher · 0.5×</button>" : ""}<button data-cmd="again">${icon("rotate-ccw")}Replay</button><button class="gold" data-cmd="edit">New war</button></div>
  <div id="player"><button id="edit" data-cmd="edit">${icon("arrow-left")}Setup</button>${btn("cinema", "clapperboard", "Cinematic camera (C)")}${btn("focus", "crosshair", "Follow a fighter (F)")}${btn("again", "skip-back", "Restart replay")}${btn("play", playing ? "pause" : "play", "Play or pause")}<time id="now"></time><input aria-label="Battle timeline" type="range" min="0" max="${replay!.duration}" step=".001" value="0"><time>${clock(replay!.duration)}</time><select title="Playback speed" aria-label="Playback speed">${[0.1, 0.25, 0.5, 1, 1.5, 2, 4, 8].map((v) => `<option value="${v}" ${v === speed ? "selected" : ""}>${v}×</option>`).join("")}</select></div>`;
 }
 function paint() {
@@ -447,9 +450,34 @@ function togglePreset(idx = featured, custom = false) {
   paint();
 }
 let moments: { time: number; label: string }[] = [];
+let finishList: Strike[] = [];
+let chosenFinish: Strike | undefined;
+function nextFinish(last = false) {
+  if (!replay || !finishList.length) return;
+  const current = chosenFinish;
+  const same =
+    current && time >= current.contact - 1.05 && time < current.contact + 0.12;
+  const next = last
+    ? finishList.at(-1)!
+    : ((same
+        ? finishList[finishList.indexOf(current) + 1]
+        : finishList.find((a) => a.contact > time + 0.025)) ?? finishList[0]);
+  const running = playing || last || time >= replay.duration;
+  selected = undefined;
+  featuredMove = undefined;
+  chosenFinish = next;
+  if (last) {
+    speed = 0.5;
+    $<HTMLSelectElement>("#player select").value = "0.5";
+  }
+  time = Math.max(0, next.contact - (running ? 0.95 : 0.027));
+  view.cinema(replay, undefined, next);
+  play(running);
+}
 let plays: Strike[] = [];
 let featuredMove: Strike | undefined;
 function nextMove() {
+  chosenFinish = undefined;
   if (!replay || !plays.length) return;
   const running = playing || time >= replay.duration;
   const last = featuredMove;
@@ -477,6 +505,7 @@ function nextMove() {
 let combos: Replay["exchanges"] = [];
 let selected: Replay["exchanges"][number] | undefined;
 function nextCombo() {
+  chosenFinish = undefined;
   if (!replay || !combos.length) return;
   selected = combos.find((e) => e.start > time + 0.16) ?? combos[0];
   const running = playing || time >= replay.duration;
@@ -493,6 +522,7 @@ function nextCombo() {
 }
 let impacts: { time: number; x: number; z: number; y: number }[] = [];
 function nextImpact() {
+  chosenFinish = undefined;
   if (!replay || !impacts.length) return;
   const point = impacts.find((q) => q.time > time + 0.48) ?? impacts[0];
   const running = playing || time >= replay.duration;
@@ -504,6 +534,8 @@ function nextImpact() {
   play(running);
 }
 function highlights(r: Replay) {
+  chosenFinish = undefined;
+  finishList = score(r, units).executions;
   featuredMove = undefined;
   const sheet = score(r, units);
   plays = sheet.events
@@ -696,6 +728,12 @@ document.addEventListener("click", (e) => {
       localStorage.setItem("war-quality", String(view.quality()));
       describeQuality();
       break;
+    case "finisher":
+      nextFinish();
+      break;
+    case "last-finish":
+      nextFinish(true);
+      break;
     case "next-move":
       nextMove();
       break;
@@ -733,7 +771,7 @@ document.addEventListener("click", (e) => {
       if (replay) play(false);
       show(
         "How to play",
-        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix ${types.length} types, or roll the dice for a surprise army. Search by name or power. Select a faction to add every member at once. Matchups opens full-team battles or lets you compare any two opponents and load a duel. The cards show base damage before counters, buffs and dodges. Strong characters use their usual forms, without one-off power boosts. Cross-universe scaling is estimated. Restore armies brings back your earlier lineup. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press V or tap the tracked portrait for a close-up. Repeat to cycle living fighters. In close-up, the Star Wars and Mercenary portraits show the current combat state. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Next move (K) follows a fighter through an individual technique. Pause first to inspect its release. Next combo (J) tracks the next exchange, including team attacks and rescues. Next impact (I) moves the camera to a collapse or explosion. Pause first to inspect the impact frame. C returns to the cinematic camera. Press G for graphics presets, exposure and focus blur. Press P to pause and capture a clean PNG. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
+        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix ${types.length} types, or roll the dice for a surprise army. Search by name or power. Select a faction to add every member at once. Matchups opens full-team battles or lets you compare any two opponents and load a duel. The cards show base damage before counters, buffs and dodges. Strong characters use their usual forms, without one-off power boosts. Cross-universe scaling is estimated. Restore armies brings back your earlier lineup. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press V or tap the tracked portrait for a close-up. Repeat to cycle living fighters. In close-up, the Star Wars and Mercenary portraits show the current combat state. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Next finisher (X) frames the killing strike and briefly slows contact at 1×. Pause first to stop just before impact. The result screen replays the last finisher at half speed. Next move (K) follows a fighter through an individual technique. Pause first to inspect its release. Next combo (J) tracks the next exchange, including team attacks and rescues. Next impact (I) moves the camera to a collapse or explosion. Pause first to inspect the impact frame. C returns to the cinematic camera. Press G for graphics presets, exposure and focus blur. Press P to pause and capture a clean PNG. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
       );
       break;
     case "close":
@@ -862,6 +900,7 @@ document.addEventListener("click", (e) => {
       paint();
       break;
     case "again":
+      chosenFinish = undefined;
       time = 0;
       $("#outcome").hidden = true;
       play(true);
@@ -938,6 +977,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key.toLowerCase() === "r") view.home();
   if (!replay) return;
   if (e.key.toLowerCase() === "v") view.inspect();
+  if (e.key.toLowerCase() === "x") nextFinish();
   if (e.key.toLowerCase() === "k") nextMove();
   if (e.key.toLowerCase() === "j") nextCombo();
   if (e.key.toLowerCase() === "i") nextImpact();
@@ -961,8 +1001,15 @@ function tick(now: number) {
   previous = now;
   idle += delta;
   const before = time;
+  let rate = speed;
   if (replay && playing) {
-    time = Math.min(replay.duration, time + delta * speed);
+    // Only the requested 1x finishing shot gets an impact ramp. Explicit
+    // replay speeds, reduced motion and ordinary playback stay untouched.
+    if (chosenFinish && view.cinematic() && speed === 1 && view.auto()) {
+      const age = time - chosenFinish.contact;
+      rate = 1 - 0.83 * ease(-0.185, -0.02, age) * (1 - ease(0.05, 0.32, age));
+    }
+    time = Math.min(replay.duration, time + delta * rate);
 
     if (time === replay.duration) play(false);
   }
@@ -994,7 +1041,7 @@ function tick(now: number) {
         $("#pipeline").textContent = label;
     }
   }
-  mix(replay, units, before, time, speed, view.camera, playing);
+  mix(replay, units, before, time, rate, view.camera, playing);
   if (replay) {
     $("[data-cmd=cinema]").setAttribute(
       "aria-pressed",
@@ -1039,21 +1086,26 @@ function tick(now: number) {
       const activePair = sheet.pairs[tracked].find(
         (e) => time >= e.start && time < (e.abort ?? e.end),
       );
+      const finishing = sheet.finishing[tracked].find(
+        (a) => time >= a.release - 0.56 && time < a.release + 0.51,
+      );
       const state = !hp
         ? ""
-        : activePair
-          ? labels[activePair.kind]
-          : currentMove?.move
-            ? currentMove.move.name + " · " + phase
-            : reaction && time - reaction.contact < 0.28
-              ? reaction.hit.evade
-                ? "Evading"
-                : reaction.hit.ward
-                  ? "Guarding"
-                  : reaction.region === 3
-                    ? "Stumbling"
-                    : "Reeling"
-              : move?.hit.signature;
+        : finishing?.hit.finish && !activePair
+          ? finishes[finishing.hit.finish].name
+          : activePair
+            ? labels[activePair.kind]
+            : currentMove?.move
+              ? currentMove.move.name + " · " + phase
+              : reaction && time - reaction.contact < 0.28
+                ? reaction.hit.evade
+                  ? "Evading"
+                  : reaction.hit.ward
+                    ? "Guarding"
+                    : reaction.region === 3
+                      ? "Stumbling"
+                      : "Reeling"
+                : move?.hit.signature;
       $("#tracked span").textContent =
         (hp ? hp + " / " + unit.hp + " HP" : "Fallen") +
         " · " +
@@ -1079,11 +1131,31 @@ function tick(now: number) {
     slider.value = String(time);
     slider.style.setProperty("--fill", (time / replay.duration) * 100 + "%");
     const tag = $("#highlight");
-    const moment =
-      selected &&
-      view.cinematic() &&
-      time >= selected.start &&
-      time < (selected.abort ?? selected.end)
+    const focus =
+      chosenFinish &&
+      time >= chosenFinish.contact - 1 &&
+      time < chosenFinish.contact + 1.4
+        ? chosenFinish
+        : undefined;
+    const fin =
+      focus ??
+      (selected && time >= selected.start && time < selected.end
+        ? undefined
+        : finishList.find((a) => time >= a.contact && time < a.contact + 1.14));
+    tag.classList.toggle("elimination", !!fin);
+    const moment = fin
+      ? {
+          label:
+            finishes[fin.hit.finish!].name +
+            " · " +
+            types[fin.kind].name +
+            " → " +
+            types[units[fin.hit.to].kind].name,
+        }
+      : selected &&
+          view.cinematic() &&
+          time >= selected.start &&
+          time < (selected.abort ?? selected.end)
         ? { label: labels[selected.kind] }
         : moments.find((m) => time >= m.time && time < m.time + 1.62);
     tag.hidden = !moment || tracked >= 0 || time === replay.duration;

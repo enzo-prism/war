@@ -1,3 +1,4 @@
+import { chooseFinish, releasePhysics, type Finish } from "./finish.ts";
 import { type Breakage, destruction, outposts } from "./destruction.ts";
 import { combination, grounds } from "./sequence.ts";
 import { arsenal, chooseForm, resolveForm } from "./techniques.ts";
@@ -300,6 +301,9 @@ export type Hit = {
   pin?: number;
   grounded?: boolean;
   fatal?: boolean;
+  finish?: Finish;
+  liftAtDeath?: number;
+  hand?: number;
   signature?: string;
   aim?: [number, number, number];
   miss?: [number, number, number];
@@ -1621,6 +1625,37 @@ export function simulate(units: Fighter[], seed: number): Replay {
       }
       if (a.hp === 0) {
         deaths[a.i] = t;
+        hit.finish = chooseFinish(
+          src.kind,
+          a.kind,
+          hit,
+          seed,
+          kills[src.i],
+          a.lift,
+        );
+        const hand = (hit.hand =
+          (a.i + src.i + kills[src.i] + seed) & 1 ? 1 : -1);
+        const release = hit.finish
+          ? releasePhysics(hit.finish, a.kind, hand)
+          : undefined;
+        if (
+          hit.finish &&
+          !hit.technique &&
+          !hit.secondary &&
+          !a.busy &&
+          humanoid(a.kind) &&
+          !a.profile.heavy &&
+          !a.profile.cyber
+        ) {
+          if (hit.finish === "force") hit.liftAtDeath = 1.86;
+          if (
+            hit.finish === "break" ||
+            hit.finish === "drain" ||
+            hit.finish === "rip"
+          )
+            hit.liftAtDeath = 0.51;
+          if (hit.finish === "web") hit.liftAtDeath = 0.84;
+        }
         kills[attacker.i]++;
         if (humanoid(a.kind)) {
           const bearing =
@@ -1638,7 +1673,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
             vz = prev ? (a.z - prev[j + 1]) * hz : 0;
           const rate = Math.min(1, 13 / Math.max(0.01, Math.hypot(vx, vz)));
           const hover = a.champion?.flight ?? 0;
-          const height = a.lift + hover * a.altitude;
+          const height = a.lift + hover * a.altitude + (hit.liftAtDeath ?? 0);
           ragdolls[a.i] = tumble(
             a.champion?.height ?? (a.kind === 4 ? 3.58 : 1.85),
             force,
@@ -1653,11 +1688,16 @@ export function simulate(units: Fighter[], seed: number): Replay {
                     6,
                     Math.max(
                       -12,
-                      (height - prev[j + 9] - hover * prev[j + 8]) * hz,
+                      (height -
+                        (hit.liftAtDeath ?? 0) -
+                        prev[j + 9] -
+                        hover * prev[j + 8]) *
+                        hz,
                     ),
                   )
                 : 0,
             },
+            release,
           );
         }
       }

@@ -1,3 +1,4 @@
+import { finishes } from "./finish.ts";
 import { arsenal, type Technique } from "./techniques.ts";
 import { type Exchange } from "./clash.ts";
 import { hero } from "./cast.ts";
@@ -51,6 +52,9 @@ export type Strike = {
   strength: number;
 };
 export type Score = {
+  executions: Strike[];
+  finishing: Strike[][];
+  fallen: (Strike | undefined)[];
   pairs: Exchange[][];
   out: Strike[][];
   incoming: Strike[][];
@@ -128,46 +132,48 @@ export function score(replay: Replay, units: Fighter[]) {
     const target = hero(victim);
     // Share the contact point between particles, flinches and the wound map.
     const label = hit.combo ?? "";
-    const region = move
-      ? move.tactic === "trip" || move.form === "sweep"
-        ? 3
-        : [
-              "rise",
-              "hammer",
-              "chop",
-              "heel",
-              "elbow",
-              "dive",
-              "bite",
-              "hook",
-              "backhand",
-            ].includes(move.form)
-          ? 0
-          : ["guard", "fold", "grasp", "draw", "throw"].includes(move.form)
-            ? 2
-            : 1
-      : /leg hook|outside sweep|turning sweep/i.test(label)
-        ? 3
-        : hit.event === "Deflected" ||
-            label === "Returned bolt" ||
-            /bind|catch|guard|trap/i.test(label)
-          ? 1
-          : /headbutt|jump spike|heel drop|somersault|rising rake|hook|jaw|chin|Sky strike|Break hold|uppercut|cross|hammer/i.test(
-                label,
-              )
+    const region = hit.finish
+      ? finishes[hit.finish].region
+      : move
+        ? move.tactic === "trip" || move.form === "sweep"
+          ? 3
+          : [
+                "rise",
+                "hammer",
+                "chop",
+                "heel",
+                "elbow",
+                "dive",
+                "bite",
+                "hook",
+                "backhand",
+              ].includes(move.form)
             ? 0
-            : /kick|rush|pass|feed|rake|rib|drive|body|burst|launcher|slingshot/i.test(
+            : ["guard", "fold", "grasp", "draw", "throw"].includes(move.form)
+              ? 2
+              : 1
+        : /leg hook|outside sweep|turning sweep/i.test(label)
+          ? 3
+          : hit.event === "Deflected" ||
+              label === "Returned bolt" ||
+              /bind|catch|guard|trap/i.test(label)
+            ? 1
+            : /headbutt|jump spike|heel drop|somersault|rising rake|hook|jaw|chin|Sky strike|Break hold|uppercut|cross|hammer/i.test(
                   label,
                 )
-              ? 1
-              : /wrist|collar|forearm|shoulder/i.test(label) ||
-                  hit.technique === "landing"
-                ? 2
-                : hit.technique === "environment"
-                  ? 3
-                  : [1, 0, 2, 1, 3, 0, 1, 2][
-                      (impacts[to] + from + Math.floor(contact * 3)) % 8
-                    ];
+              ? 0
+              : /kick|rush|pass|feed|rake|rib|drive|body|burst|launcher|slingshot/i.test(
+                    label,
+                  )
+                ? 1
+                : /wrist|collar|forearm|shoulder/i.test(label) ||
+                    hit.technique === "landing"
+                  ? 2
+                  : hit.technique === "environment"
+                    ? 3
+                    : [1, 0, 2, 1, 3, 0, 1, 2][
+                        (impacts[to] + from + Math.floor(contact * 3)) % 8
+                      ];
     if (landed && hit.damage && hit.damage > 0) impacts[to]++;
     const y = target
       ? target.height * (landed ? [0.916, 0.674, 0.742, 0.361][region] : 0.66) +
@@ -206,7 +212,7 @@ export function score(replay: Replay, units: Fighter[]) {
       primary,
       guarded,
       x: x - dx * radius,
-      y: y + (hit.miss?.[2] ?? f[to * stride + 9]),
+      y: y + (hit.miss?.[2] ?? f[to * stride + 9]) + (hit.liftAtDeath ?? 0),
       z: z - dz * radius,
       dx,
       dz,
@@ -240,7 +246,27 @@ export function score(replay: Replay, units: Fighter[]) {
     pairs[e.to].push(e);
     if (e.partner) pairs[e.partner.i].push(e);
   }
-  const result = { out, incoming, events, pairs };
+  const executions = events
+    .filter((a) => a.hit.finish && a.fatal && a.landed)
+    .sort(
+      (a, b) => a.contact - b.contact || Number(b.primary) - Number(a.primary),
+    );
+  const finishing = units.map(() => [] as Strike[]);
+  const fallen = units.map((): Strike | undefined => undefined);
+  for (const a of executions) {
+    fallen[a.hit.to] = a;
+    if (a.primary && !a.hit.technique && a.release < replay.deaths[a.hit.from])
+      finishing[a.hit.from].push(a);
+  }
+  const result = {
+    out,
+    incoming,
+    events,
+    pairs,
+    executions,
+    finishing,
+    fallen,
+  };
   library.set(replay, result);
   return result;
 }

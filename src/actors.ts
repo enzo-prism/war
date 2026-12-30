@@ -1,4 +1,5 @@
 import { sampleForm, timing } from "./formPose";
+import { finishAt, finishMotion, writeFinish } from "./finishPose";
 import { reach } from "./reach";
 import { balance, combination } from "./sequence";
 import { weaponState } from "./weaponState";
@@ -254,7 +255,8 @@ export function stance(
   const pair = sheet?.pairs[i].find(
     (e) => e.start <= time && time < (e.abort ?? e.end + 0.29),
   );
-  if (!dead && !pair && active?.move) {
+  const finish = sheet && !pair ? finishAt(sheet, i, time) : undefined;
+  if (!dead && !pair && !finish && active?.move) {
     const { form, tactic } = active.move;
     const { snap, load, weight, pass, pre } = timing(active, time);
     const side = facing,
@@ -607,6 +609,145 @@ export function stance(
     );
     base.rotation.set(0, yaw, 0);
   }
+  if (finish && (!dead || ragdoll)) {
+    const {
+      a,
+      w,
+      info,
+      hand,
+      victim,
+      hit: snap,
+      wind: cock,
+      catchBeat,
+      exit,
+      p,
+    } = finish;
+    const local = finishMotion(finish);
+    const fwd = local.z * (victim ? 1 : extension);
+    const stiff = machine ? 0.23 : 1;
+    base.position.x += Math.sin(yaw) * fwd + Math.cos(yaw) * local.x * stiff;
+    base.position.z += Math.cos(yaw) * fwd - Math.sin(yaw) * local.x * stiff;
+    base.position.y += local.y * stiff;
+    base.rotation.x += local.pitch * stiff;
+    base.rotation.z += local.roll * stiff;
+    base.rotation.y += local.yaw;
+    if (!victim) {
+      // Circle to the blind side, strike from behind and clear the lane.
+      if (info.path === "behind" && frame && next) {
+        const j = a.hit.to * stride;
+        const tx = frame[j] + (next[j] - frame[j]) * alpha,
+          tz = frame[j + 1] + (next[j + 1] - frame[j + 1]) * alpha;
+        const angle = Math.atan2(tx - x, tz - z);
+        const orbit =
+          Math.PI * hand * (ease(0.06, 0.69, p) + ease(0.073, 0.52, finish.dt));
+        const distance = Math.hypot(x - tx, z - tz);
+        const radius = Math.min(
+          distance,
+          Math.max(0.86, a.targetRadius + 0.55),
+        );
+        const weight = ease(0, 0.23, p) * (1 - ease(0.37, 0.54, finish.dt));
+        const aim = angle + orbit;
+        base.position.x +=
+          (tx - radius * Math.sin(aim) - base.position.x) * weight;
+        base.position.z +=
+          (tz - radius * Math.cos(aim) - base.position.z) * weight;
+        base.rotation.y +=
+          Math.atan2(
+            Math.sin(aim - base.rotation.y),
+            Math.cos(aim - base.rotation.y),
+          ) * weight;
+      }
+      // Close only the unfought gap. Use the current positions so a
+      // charging victim does not get pulled back to the launch marker.
+      if (
+        frame &&
+        next &&
+        a.kind !== 10 &&
+        types[k].range < 5 &&
+        info.path !== "behind"
+      ) {
+        const j = a.hit.to * stride;
+        const dx = frame[j] + (next[j] - frame[j]) * alpha - base.position.x;
+        const dz =
+          frame[j + 1] + (next[j + 1] - frame[j + 1]) * alpha - base.position.z;
+        const reach =
+          types[k].r +
+          a.targetRadius +
+          (slash ? 0.52 : k === 1 || k === 15 ? 0.83 : 0.28);
+        const len = Math.hypot(dx, dz);
+        if (len > 0.04) {
+          const pull =
+            Math.min(1.39, Math.max(-0.23, len - reach)) *
+            w *
+            (0.48 * catchBeat * (1 - cock) + ease(0.66, 0.97, p) * (1 - exit));
+          base.position.x += (dx * pull) / len;
+          base.position.z += (dz * pull) / len;
+        }
+      }
+      if (slash || k === 1) {
+        const load = cock * (1 - snap),
+          sweep = (snap + exit) * w;
+        grip.y += w * ((info.region === 0 ? 0.27 : 0) * snap + 0.22 * load);
+        grip.z += w * (0.19 * snap - 0.17 * load);
+        if (info.impact === "skewer") {
+          grip.pitch += (1.54 - grip.pitch) * snap * w;
+          grip.yaw *= 1 - snap * w;
+          grip.roll *= 1 - snap * w;
+        } else {
+          grip.pitch += w * (-0.41 * load + 0.21 * snap);
+          grip.yaw += hand * (0.79 * load - 0.48 * sweep);
+          grip.roll -= 0.44 * hand * catchBeat * w;
+        }
+        // Align local +Y (the blade axis) with the exact contact region.
+        // Keep the authored anticipation and recovery outside the stroke.
+        if (frame && next) {
+          const j = a.hit.to * stride;
+          const point = new T.Vector3(
+            frame[j] + (next[j] - frame[j]) * alpha,
+            a.y,
+            frame[j + 1] + (next[j + 1] - frame[j + 1]) * alpha,
+          )
+            .sub(base.position)
+            .applyQuaternion(base.quaternion.clone().invert());
+          const strength =
+            ease(0.73, 0.989, p) * (1 - ease(0.02, 0.24, finish.dt));
+          const sharp = info.impact === "edge";
+          const py = sharp && info.region === 0 ? 1.43 : 1.19;
+          grip.y += (py - grip.y) * strength;
+          grip.x += (-0.17 - grip.x) * strength;
+          grip.z += (0.52 - grip.z) * strength;
+          point.sub(new T.Vector3(grip.x, grip.y, grip.z)).normalize();
+          const blade = new T.Quaternion().setFromUnitVectors(
+            new T.Vector3(0, 1, 0),
+            point,
+          );
+          const pose = new T.Quaternion().setFromEuler(
+            new T.Euler(grip.pitch, grip.yaw, grip.roll, "YXZ"),
+          );
+          const euler = new T.Euler().setFromQuaternion(
+            pose.slerp(blade, strength),
+            "YXZ",
+          );
+          grip.pitch = euler.x;
+          grip.yaw = euler.y;
+          grip.roll = euler.z;
+        }
+      }
+    }
+  }
+  if (finish?.victim && !dead && (k === 9 || k === 8 || k === 3)) {
+    // Cut a pounce short if it is caught on the way in.
+    base.position.y -= finish.w * (jump * 0.85);
+  }
+  if (dead && !ragdoll && sheet?.fallen[i]?.hit.finish) {
+    const a = sheet.fallen[i]!,
+      f = ease(0, 0.68, death),
+      weight = machine ? 0.53 : 1;
+    base.position.x += a.dx * weight * 1.28 * f;
+    base.position.z += a.dz * weight * 1.28 * f;
+    base.rotation.y += a.hit.hand! * (dragon ? 1.47 : 0.68) * f;
+    base.rotation.z += a.hit.hand! * 0.48 * Math.sin(Math.PI * f);
+  }
   const floor = ground(replay, time, x, z);
   base.position.y += floor * (1 - ease(0.16, 1.1, extra));
   base.updateMatrix();
@@ -854,7 +995,9 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
             const e = sheet.pairs[i].find(
               (p) => p.start <= time && time < (p.abort ?? p.end + 0.19),
             );
-            if (!e && replay && time < replay.deaths[i])
+            const fin = e ? undefined : finishAt(sheet, i, time);
+            if (fin) writeFinish(fin, data, off + 36);
+            else if (!e && replay && time < replay.deaths[i])
               sampleForm(
                 actionAt(sheet, i, time),
                 reactionAt(sheet, i, time),
@@ -926,7 +1069,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         const spec = hero(k);
         if (spec && !dead && incidents && sheet && k < 77) {
           const hit = actionAt(sheet, i, time);
-          if (hit)
+          if (hit && !hit.hit.finish)
             reach(
               base,
               spec.height,

@@ -1,3 +1,5 @@
+import { killcam } from "./killcam";
+import type { Strike } from "./motion";
 import { combination, grounds } from "./sequence";
 import { airborne, footwork } from "./clash.ts";
 import { hero } from "./cast";
@@ -14,10 +16,28 @@ export function direct(
   look: T.Vector3,
   aspect: number,
   selected?: Replay["exchanges"][number],
+  finisher?: Strike,
 ) {
   const keys: T.Vector3[] = [],
     eyes: T.Vector3[] = [];
-  const { events } = score(replay, units);
+  const { events, executions } = score(replay, units);
+  // Do not cut away from a manually selected combo. In a crowd, show
+  // occasional finishes without rapid cuts between simultaneous kills.
+  const featured: Strike[] = [];
+  if (!selected && !finisher) {
+    for (let i = executions.length - 1; i >= 0; i--) {
+      const a = executions[i];
+      if (
+        !featured.length ||
+        (a.primary && featured.at(-1)!.contact - a.contact > 5.2)
+      )
+        featured.push(a);
+    }
+  } else if (finisher) featured.push(finisher);
+  const cameras = featured.map((a) => ({
+    a,
+    shot: killcam(replay, units, a, aspect),
+  }));
   const period = 2.92;
   const wide = aspect < 0.85;
   const crowd = Math.min(1, Math.sqrt(units.length / 45));
@@ -290,6 +310,11 @@ export function direct(
         aim.z + Math.cos(ang) * d,
       );
     }
+    const focus = cameras.find(
+      ({ a }) =>
+        t >= a.contact - (finisher ? 1.14 : 0.71) && t <= a.contact + 1.52,
+    );
+    if (focus) focus.shot(t, camera, aim);
     let force = 0;
     for (const b of replay.failures) {
       const age = t - b.time;

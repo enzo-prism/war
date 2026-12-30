@@ -371,7 +371,7 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
           age > 0.31 ||
           !e.primary ||
           !e.landed ||
-          (!e.hit.technique && e.strength < 0.8)
+          (!e.hit.finish && !e.hit.technique && e.strength < 0.8)
         )
           continue;
         hit.set(e.x, e.y, e.z);
@@ -382,9 +382,9 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
           continue;
         const power = Math.min(
           1,
-          (0.22 + 0.84 * e.strength) *
+          (e.hit.finish ? 1 : 0.22 + 0.84 * e.strength) *
             Math.min(1, 7 / d) *
-            (e.hit.technique ? 1 : 0.47),
+            (e.hit.finish || e.hit.technique ? 1 : 0.47),
         );
         if (power * (0.31 - age) <= best) continue;
         best = power * (0.31 - age);

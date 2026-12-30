@@ -4,7 +4,7 @@ import { ruins } from "./ruins";
 import { hero } from "./cast";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { score } from "./motion";
+import { score, type Strike } from "./motion";
 import { armyMeshes, stance } from "./actors";
 import { landscape } from "./terrain";
 import { direct } from "./director";
@@ -183,7 +183,13 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
   let rail: ReturnType<typeof direct> | undefined;
   const auto = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
   let featured: Replay["exchanges"][number] | undefined;
-  function cinema(replay?: Replay, selected?: Replay["exchanges"][number]) {
+  let finishing: Strike | undefined;
+  function cinema(
+    replay?: Replay,
+    selected?: Replay["exchanges"][number],
+    finish?: Strike,
+  ) {
+    finishing = finish;
     featured = selected;
     if (!replay) {
       rail = undefined;
@@ -197,6 +203,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
       controls.target,
       camera.aspect,
       selected,
+      finish,
     );
   }
   controls.addEventListener("start", () => {
@@ -393,7 +400,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     if (!rendered) home();
-    else if (rail) cinema(rendered, featured);
+    else if (rail) cinema(rendered, featured, finishing);
   }
   window.addEventListener("resize", resize);
   resize();
