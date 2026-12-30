@@ -129,7 +129,11 @@ export function battlefield(canvas: HTMLCanvasElement) {
       f && next ? f[j] + (next[j] - f[j]) * (current * hz - index) : 0;
     return new T.Vector3(
       f ? read(i * stride) : u.x,
-      u.kind === 10 ? 5 : u.kind === 4 || u.kind === 5 ? 1.95 : 1.13,
+      u.kind === 10
+        ? 5 - 2.19 * read(i * stride + 8)
+        : u.kind === 4 || u.kind === 5
+          ? 1.95
+          : 1.13,
       f ? read(i * stride + 1) : u.z,
     );
   }
@@ -273,6 +277,7 @@ export function battlefield(canvas: HTMLCanvasElement) {
   return {
     home,
     focus,
+    tracked: () => follow,
     ready: () => Promise.all([terrain.ready, actors.ready]),
     arrange,
     render,

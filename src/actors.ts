@@ -175,7 +175,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         const bob = machine
           ? 0
           : dragon
-            ? 2.85 + 0.29 * idle - attack * 0.68
+            ? 2.85 + 0.29 * idle - attack * 0.53 - read(8, 0) * 2.19
             : moving * 0.055 * Math.abs(Math.sin(walk)) +
               (k === 9 ? attack * 0.41 : 0);
         const lunge =

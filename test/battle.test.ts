@@ -64,3 +64,17 @@ test("replays account for every fatal hit and settle ragdolls above the ground",
       for (let i = 1; i < rag.length; i += 4) assert.ok(rag[i] >= 0);
     }
 });
+test("tracking health and kills can be reconstructed at any playhead", () => {
+  const army = [4, 0, 1, 1, 0, 1, 0, 0, 0, 0, 1];
+  const units = formation([army, army]),
+    r = simulate(units, 12);
+  for (let i = 0; i < units.length; i++) {
+    const last = r.frames.at(-1)!;
+    assert.equal(last[i * stride + 7], r.kills[i]);
+    assert.equal(last[i * stride + 6] === 0, Number.isFinite(r.deaths[i]));
+    for (let j = 1; j < r.frames.length; j++) {
+      assert.ok(r.frames[j][i * stride + 6] <= r.frames[j - 1][i * stride + 6]);
+      assert.ok(r.frames[j][i * stride + 7] >= r.frames[j - 1][i * stride + 7]);
+    }
+  }
+});

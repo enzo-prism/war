@@ -245,7 +245,7 @@ export type Replay = {
   ragdolls: (Float32Array | null)[];
   kills: number[];
 };
-export const stride = 6;
+export const stride = 9;
 export function simulate(units: Fighter[], seed: number): Replay {
   const random = seeded(seed),
     hits: Hit[] = [],
@@ -262,6 +262,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
     dx: 0,
     dz: 0,
     impact: -10,
+    altitude: 0,
   }));
   type Actor = (typeof fighters)[number];
   const deaths = fighters.map(() => Infinity);
@@ -298,6 +299,10 @@ export function simulate(units: Fighter[], seed: number): Replay {
         d = Math.sqrt(best) || 0.001,
         dx = (b.x - a.x) / d,
         dz = (b.z - a.z) / d;
+      // A dragon has to descend to fight at point-blank range.
+      if (a.kind === 10)
+        a.altitude +=
+          (Math.min(1, Math.max(0, (6 - d) / 2.7)) - a.altitude) * 0.23;
       const turn = Math.atan2(dx, dz) - a.angle;
       a.angle += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.48;
       if (
@@ -440,6 +445,9 @@ export function simulate(units: Fighter[], seed: number): Replay {
       frame[k + 3] = a.walk;
       frame[k + 4] = a.last;
       frame[k + 5] = a.impact;
+      frame[k + 6] = a.hp;
+      frame[k + 7] = kills[a.i];
+      frame[k + 8] = a.altitude;
       if (a.hp > 0) {
         a.x += a.dx;
         a.z += a.dz;

@@ -11,8 +11,6 @@ import {
   ChevronDown,
   Volume2,
   VolumeX,
-  Expand,
-  Shrink,
   CircleHelp,
   Trash2,
   Dices,
@@ -30,12 +28,13 @@ import {
   Check,
   Maximize,
   Minimize,
-  Settings2,
   Crosshair,
 } from "lucide";
 import { battlefield } from "./view";
 import {
   type Armies,
+  hz,
+  stride,
   type Replay,
   formation,
   types,
@@ -50,8 +49,6 @@ const icons = {
   ChevronDown,
   Volume2,
   VolumeX,
-  Expand,
-  Shrink,
   CircleHelp,
   Trash2,
   Dices,
@@ -69,7 +66,6 @@ const icons = {
   Check,
   Maximize,
   Minimize,
-  Settings2,
   Crosshair,
 };
 function refresh() {
@@ -135,6 +131,7 @@ const clock = (v: number) =>
   Math.floor(v / 60) + ":" + String(Math.floor(v % 60)).padStart(2, "0");
 function playback() {
   return `<div id="score">${shield(0)}<b id="left"></b><span>VS</span><b id="right"></b>${shield(1)}</div>
+ <aside id="tracked" hidden><img alt=""><div><b></b><span></span><meter min="0" max="1"></meter></div>${btn("home", "x", "Stop following")}</aside>
  <div id="outcome" hidden><h2></h2><div></div><button data-cmd="again">${icon("rotate-ccw")}Replay</button><button class="gold" data-cmd="edit">New war</button></div>
  <div id="player"><button id="edit" data-cmd="edit">${icon("arrow-left")}Setup</button>${btn("focus", "crosshair", "Follow a fighter (F)")}${btn("again", "skip-back", "Restart replay")}${btn("play", playing ? "pause" : "play", "Play or pause")}<time id="now"></time><input aria-label="Battle timeline" type="range" min="0" max="${replay!.duration}" step=".001" value="0"><time>${clock(replay!.duration)}</time><select title="Playback speed" aria-label="Playback speed">${[0.1, 0.25, 0.5, 1, 1.5, 2, 4, 8].map((v) => `<option value="${v}" ${v === speed ? "selected" : ""}>${v}×</option>`).join("")}</select></div>`;
 }
@@ -465,6 +462,29 @@ function tick(now: number) {
   }
   const total = view.render(replay ? time : idle, replay, delta);
   if (replay) {
+    const tracked = view.tracked(),
+      badge = $("#tracked");
+    badge.hidden = tracked < 0 || time >= replay.duration;
+    if (!badge.hidden) {
+      const { side, kind } = units[tracked],
+        unit = types[kind];
+      const frame = replay.frames[Math.floor(time * hz)],
+        hp = Math.ceil(frame[tracked * stride + 6]),
+        n = frame[tracked * stride + 7];
+      if (badge.dataset.tracked !== String(tracked)) {
+        badge.dataset.tracked = String(tracked);
+        badge.className = "team" + side;
+        $<HTMLImageElement>("#tracked img").src =
+          "/u" + kind + "-" + side + ".webp";
+        $("#tracked b").textContent = names[side] + " " + unit.name;
+      }
+      $("#tracked span").textContent =
+        (hp ? hp + " / " + unit.hp + " HP" : "Fallen") +
+        " · " +
+        n +
+        (n === 1 ? " kill" : " kills");
+      $<HTMLMeterElement>("#tracked meter").value = hp / unit.hp;
+    }
     $("#left").textContent = String(total[0]);
     $("#right").textContent = String(total[1]);
     $("#now").textContent = clock(time);
@@ -490,7 +510,8 @@ function tick(now: number) {
         types[ace.kind].name +
         " · " +
         replay.kills[best] +
-        " kills</strong>";
+        (replay.kills[best] === 1 ? " kill" : " kills") +
+        "</strong>";
     }
   }
   requestAnimationFrame(tick);

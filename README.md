@@ -1,12 +1,14 @@
 # War
 
+[Play War](https://war-battlefield.vercel.app/)
+
 A two-army 3D battle simulator for the browser. Send a Spartan phalanx against WWII tanks, put a dragon over a cavalry charge, or roll the dice for two surprise armies. Each side can field 100 units drawn from 17 types.
 
 ## Play
 
 1. Choose Desert, Snow, or Jungle. On a phone, tap either colored shield to open the roster.
 2. Use **Add unit** to change the lineup. Click a count to type it, or use the stepper. The dice randomizes an army and the trash can clears it.
-3. Press **Start War**. Drag the timeline, select 0.1× through 8× speed, or follow a unit. Replay repeats the same battle. Returning to setup and starting again rolls a new seed.
+3. Press **Start War**. Drag the timeline, select 0.1× through 8× speed, or follow a unit. The follow view shows health and kills at the playhead. Replay repeats the same battle. Returning to setup and starting again rolls a new seed.
 
 | Action | Control |
 | --- | --- |

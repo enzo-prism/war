@@ -124,7 +124,11 @@ export function effects(scene: T.Scene) {
       const x = frame[h.to * stride],
         z = frame[h.to * stride + 1];
       const y =
-        units[h.to].kind === 10 ? 4 : units[h.to].kind === 9 ? 0.71 : 1.14;
+        units[h.to].kind === 10
+          ? 4.65 - 2.19 * frame[h.to * stride + 8]
+          : units[h.to].kind === 9
+            ? 0.71
+            : 1.14;
       const bomb = kind === 5 || kind === 11,
         flame = kind === 10;
       if (age < 0) {
@@ -134,15 +138,25 @@ export function effects(scene: T.Scene) {
         if (![2, 5, 6, 7, 10, 11, 12].includes(kind)) continue;
         const arc = kind === 11 ? 6 : kind === 2 ? 2 : 0;
         const sy =
-          kind === 10 ? 4.53 : kind === 5 ? 2.38 : kind === 11 ? 2.8 : 1.39;
+          kind === 10
+            ? 5.01 - 2.19 * frame[h.from * stride + 8]
+            : kind === 5
+              ? 2.38
+              : kind === 11
+                ? 2.8
+                : 1.39;
         const height = sy + (y - sy) * u + 4 * arc * u * (1 - u);
         p.position.set(h.x + u * (x - h.x), height, h.z + u * (z - h.z));
         if (flame) {
           for (let j = 0; j <= 14; j++) {
-            const v = 0.28 + (0.72 * u * j) / 14;
+            const origin = Math.min(
+              0.86,
+              2.22 / Math.max(1, Math.hypot(x - h.x, z - h.z)),
+            );
+            const v = origin + ((1 - origin) * u * j) / 14;
             puff(
               h.x + v * (x - h.x),
-              sy + v * (y - sy) + 0.13 * Math.sin(j * 4 + t * 18),
+              sy + ((u * j) / 14) * (y - sy) + 0.13 * Math.sin(j * 4 + t * 18),
               h.z + v * (z - h.z),
               0.54 + v,
               0.93,
@@ -150,6 +164,7 @@ export function effects(scene: T.Scene) {
             );
           }
         } else if (bomb) {
+          p.rotation.set(u * 3, u * 5, u * 6);
           p.scale.setScalar(kind === 5 ? 0.269 : 0.82);
           draw(debris, kind === 5 ? "#ffbc39" : "#403c36");
         } else {
