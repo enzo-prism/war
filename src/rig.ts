@@ -119,16 +119,26 @@ export function rig(
   float lower=1.-smoothstep(.29,.458,v.y);
   tint=0.;
   damage=action.w;
+  // Shared torso channels also drive the mechanical and animal rigs.
+  vec4 movementPose=texelFetch(incidents,ivec2(10,gl_InstanceID),0);
+  vec4 stancePose=texelFetch(incidents,ivec2(11,gl_InstanceID),0);
+  float roll=movementPose.w*movementPose.z, pitch=movementPose.w*stancePose.x;
+  float kneeLift=movementPose.w*stancePose.y;
   if(kind==5){
+    float swivel=smoothstep(.46,.61,v.y);
+    v.xz=turn(.23*roll*swivel)*v.xz;
+    v.y+=pitch*.14*swivel*max(0.,v.z);
     v.z-=recoil*.136*smoothstep(.49,.65,v.y);
     v.y+=.016*run*sin(walk*3.)+.008*wind*smoothstep(.58,.8,v.y);
     tint=smoothstep(.36,.39,v.y)*(1.-smoothstep(.46,.49,v.y));
   }else if(kind==11){
     float lever=smoothstep(.45,.62,v.y)*(1.-smoothstep(.02,.094,abs(v.x)));
-    v.yz=vec2(.61,-.147)+turn((.21*wind-1.28*swing-.22*finish)*lever)*(v.yz-vec2(.61,-.147));
+    v.yz=vec2(.61,-.147)+turn((.21*wind-1.28*swing-.22*finish+.56*pitch)*lever)*(v.yz-vec2(.61,-.147));
   }else if(kind==10){
     float wing=smoothstep(.081,.23,abs(v.x))*smoothstep(.26,.55,v.y);
     v.xy=vec2(side*.09,.583)+turn(side*wing*(idle*.48-.34+.33*wind-.18*swing))*(v.xy-vec2(side*.09,.583));
+    v.y+=side*roll*wing*.166;
+    v.x+=roll*.19*smoothstep(.18,.52,v.z);
     v.x+=(idle*.111+twist*.167)*smoothstep(.26,.67,-v.z);
     v.y+=smoothstep(.12,.44,v.z)*(.056*wind-.127*swing);
     v.z+=swing*.066*smoothstep(.09,.4,v.z);
@@ -138,7 +148,9 @@ export function rig(
     if(kind==3&&v.x<-.06)limb*=1.-smoothstep(.08,.18,v.z);
     v.yz=vec2(.36,0.)+turn((sin(walk+side*.81)*run*.51*sign(v.z)-swing*(kind==9?.78:.27)*sign(v.z))*limb)*(v.yz-vec2(.36,0.));
     v.y+=run*limb*abs(sin(walk))*.044;
+    v.y+=.12*limb*max(0.,kneeLift*side)*smoothstep(.04,.24,v.z);
     if(kind==3){
+     v.xz=turn(.28*roll*smoothstep(.41,.62,v.y))*v.xz;
      float lance=1.-smoothstep(-.081,-.046,v.x);
      vec3 shaft=restPose;
      shaft.yz=vec2(.679,.051)+turn(.21+.64*wind+1.077*swing)*(shaft.yz-vec2(.679,.051));
@@ -147,10 +159,13 @@ export function rig(
     }
     if(kind==9){
      v.y+=smoothstep(.19,.55,v.z)*(.088*wind-.073*swing);
-     v.x+=smoothstep(.52,.96,-v.z)*idle*.17;
+     v.x+=smoothstep(.52,.96,-v.z)*(idle*.17+roll*.24);
+     v.xz=turn(.38*roll*smoothstep(.12,.51,v.z))*v.xz;
+     v.z+=pitch*.21*limb*max(0.,side*hand);
     }
   }else if(kind==8){
     float fist=smoothstep(.119,.239,abs(v.x))*(1.-smoothstep(.49,.77,v.y));
+    v.xz=turn(.33*roll*fist)*v.xz;
     float leading=grip.w>1.5?1.:step(0.,hand*side);
     float punch=grip.w>1.5?(-1.58*wind-.64*swing):(.48*wind-1.09*swing);
     v.yz=vec2(.686,.17)+turn((punch*leading+side*stride*.36-.28*(1.-leading)*wind)*fist)*(v.yz-vec2(.686,.17));
@@ -172,7 +187,7 @@ export function rig(
     bool ranged=kind==6||kind==7||kind==12;
     if(kind==15||kind==1||kind==0){
      float shield=smoothstep(.071,.159,restPose.x)*smoothstep(.29,.413,restPose.y);
-     v.z+=shield*(.024*swing+.052*defend);
+     v.z+=shield*(.024*swing+.052*defend+.19*pitch);
      v.y+=shield*.063*defend;
     }
     if(kind==13&&restPose.y>.882&&restPose.z>.119)v.z-=.063;
@@ -212,7 +227,7 @@ export function rig(
     float torso=max(handle,smoothstep(.36,.513,rest.y));
     vec3 upper=rest;
     upper.yz=vec2(.447,-.019)+turn(-.251*wind+.685*swing+.083*finish)*(rest.yz-vec2(.447,-.019));
-    upper.xz=turn(.084*stride+.61*twist-.217*swing)*upper.xz;
+    upper.xz=turn(.51*roll+.084*stride+.61*twist-.217*swing)*upper.xz;
     upper.y+=.005*idle-.078*finish;
     upper.z+=.145*swing;
     upper.y-=.075*swing;
@@ -220,7 +235,7 @@ export function rig(
   }else if(kind==15){
     vec3 spear=position/${h};
     float gripMask=1.-smoothstep(-.179,-.106,spear.x);
-    spear.yz=vec2(.557,0.)+turn(.39+.346*wind+1.17*swing)*(spear.yz-vec2(.557,0.));
+    spear.yz=vec2(.557,0.)+turn(.39+.346*wind+1.17*swing-.54*pitch)*(spear.yz-vec2(.557,0.));
     spear.z+=swing*.21-wind*.099;
     v=mix(v,spear,gripMask);
   }

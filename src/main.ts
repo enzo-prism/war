@@ -1,7 +1,8 @@
 import { signature } from "./powers";
 import { beats, labels } from "./clash";
 import { weaponState } from "./weaponState";
-import { score } from "./motion";
+import { arsenal, tactics } from "./techniques";
+import { score, actionAt, reactionAt, type Strike } from "./motion";
 import { matchup } from "./affinity";
 import { faction, factions, hero } from "./cast";
 import "@fontsource/anton/latin-400.css";
@@ -238,7 +239,7 @@ function setup() {
 const clock = (v: number) =>
   Math.floor(v / 60) + ":" + String(Math.floor(v % 60)).padStart(2, "0");
 function playback() {
-  return `<div id="jumps">${combos.length ? '<button id="combo" data-cmd="combo" aria-label="Next combo" title="Jump to next combo (J)">' + icon("swords") + "<span>Next combo</span></button>" : ""}${impacts.length ? '<button id="impact" data-cmd="impact" title="Jump to next impact (I)" aria-label="Next impact">' + icon("zap") + "<span>Next impact</span></button>" : ""}</div><div id="highlight" hidden></div><div id="score">${shield(0)}<b id="left"></b><span>VS</span><b id="right"></b>${shield(1)}</div>
+  return `<div id="jumps">${plays.length ? '<button id="next-move" data-cmd="next-move" title="Jump to next move (K)" aria-label="Next move">' + icon("zap") + "<span>Next move</span></button>" : ""}${combos.length ? '<button id="combo" data-cmd="combo" aria-label="Next combo" title="Jump to next combo (J)">' + icon("swords") + "<span>Next combo</span></button>" : ""}${impacts.length ? '<button id="impact" data-cmd="impact" title="Jump to next impact (I)" aria-label="Next impact">' + icon("zap") + "<span>Next impact</span></button>" : ""}</div><div id="highlight" hidden></div><div id="score">${shield(0)}<b id="left"></b><span>VS</span><b id="right"></b>${shield(1)}</div>
  <aside id="tracked" hidden><button id="inspect" data-cmd="inspect" title="Inspect fighter up close (V)" aria-label="Inspect fighter up close"><img alt=""></button><div><b></b><span></span><meter min="0" max="1"></meter></div>${btn("home", "x", "Stop following")}</aside>
  <div id="outcome" hidden><h2></h2><div></div><button data-cmd="again">${icon("rotate-ccw")}Replay</button><button class="gold" data-cmd="edit">New war</button></div>
  <div id="player"><button id="edit" data-cmd="edit">${icon("arrow-left")}Setup</button>${btn("cinema", "clapperboard", "Cinematic camera (C)")}${btn("focus", "crosshair", "Follow a fighter (F)")}${btn("again", "skip-back", "Restart replay")}${btn("play", playing ? "pause" : "play", "Play or pause")}<time id="now"></time><input aria-label="Battle timeline" type="range" min="0" max="${replay!.duration}" step=".001" value="0"><time>${clock(replay!.duration)}</time><select title="Playback speed" aria-label="Playback speed">${[0.1, 0.25, 0.5, 1, 1.5, 2, 4, 8].map((v) => `<option value="${v}" ${v === speed ? "selected" : ""}>${v}×</option>`).join("")}</select></div>`;
@@ -401,7 +402,7 @@ function arena() {
         special = hero(k);
       const sig = signature(k);
       reports[i].innerHTML =
-        `<img src="/u${k}-${i}.webp" alt=""><small>${unit.hp} HP · ${unit.power} DMG · ${unit.range} m reach</small><b>${special?.skill ?? unit.name}</b><p>${unit.role}</p>${sig ? "<b>" + sig.name + "</b><p>" + sig.note + "</p>" : ""}<em>${rule.reason || "Base interval " + unit.period + "s"}</em>`;
+        `<img src="/u${k}-${i}.webp" alt=""><small>${unit.hp} HP · ${unit.power} DMG · ${unit.range} m reach</small><b>${special?.skill ?? unit.name}</b><p>${unit.role}</p>${sig ? "<b>" + sig.name + "</b><p>" + sig.note + "</p>" : ""}<details class="moves"><summary>Combat moves (3)</summary>${arsenal[k].map((m) => `<b>${m.name}</b><p>${tactics[m.tactic]}</p>`).join("")}</details><em>${rule.reason || "Base interval " + unit.period + "s"}</em>`;
     }
   }
   for (const i of [0, 1])
@@ -446,6 +447,33 @@ function togglePreset(idx = featured, custom = false) {
   paint();
 }
 let moments: { time: number; label: string }[] = [];
+let plays: Strike[] = [];
+let featuredMove: Strike | undefined;
+function nextMove() {
+  if (!replay || !plays.length) return;
+  const running = playing || time >= replay.duration;
+  const last = featuredMove;
+  // Several attackers can release on the same tick. Preserve their order
+  // while paused so a second tap can inspect the other side of a trade.
+  const current =
+    last && time >= last.start - 0.08 && time < last.release + 0.14;
+  const a =
+    (current && !running
+      ? plays[plays.indexOf(last) + 1]
+      : plays.find(
+          (a) => a.release > (current ? last.release : time) + 0.001,
+        )) ?? plays[0];
+  selected = undefined;
+  featuredMove = a;
+  time = running
+    ? Math.max(0, a.start - 0.05)
+    : Math.max(
+        a.start,
+        a.release - Math.min(0.032, (a.release - a.start) * 0.12),
+      );
+  view.focus(a.hit.from, { replay, at: time, target: a.hit.to });
+  play(running);
+}
 let combos: Replay["exchanges"] = [];
 let selected: Replay["exchanges"][number] | undefined;
 function nextCombo() {
@@ -476,6 +504,20 @@ function nextImpact() {
   play(running);
 }
 function highlights(r: Replay) {
+  featuredMove = undefined;
+  const sheet = score(r, units);
+  plays = sheet.events
+    .filter(
+      (a) =>
+        a.move &&
+        a.landed &&
+        a.release < r.deaths[a.hit.from] &&
+        !sheet.pairs[a.hit.from].some(
+          (e) => a.release > e.start && a.release < (e.abort ?? e.end),
+        ),
+    )
+    .sort((a, b) => a.release - b.release || a.hit.from - b.hit.from);
+
   selected = undefined;
   combos = r.exchanges.filter(
     (e) => e.kind !== "riposte" && (!e.abort || e.abort - e.start > 0.58),
@@ -506,15 +548,17 @@ function highlights(r: Replay) {
         ? "The Immortal · Last stand"
         : h.combo
           ? actor + " · " + h.combo
-          : h.signature
-            ? actor + " · " + h.signature
-            : h.event && h.event.length <= 20
-              ? actor + " → " + target + " · " + h.event
-              : h.grounded
-                ? actor + " grounded " + target
-                : h.fatal && hero(id)
-                  ? actor + " · " + hero(id)!.skill
-                  : "";
+          : h.form !== undefined
+            ? actor + " · " + arsenal[id][h.form].name
+            : h.signature
+              ? actor + " · " + h.signature
+              : h.event && h.event.length <= 20
+                ? actor + " → " + target + " · " + h.event
+                : h.grounded
+                  ? actor + " grounded " + target
+                  : h.fatal && hero(id)
+                    ? actor + " · " + hero(id)!.skill
+                    : "";
     if (label) moments.push({ time: h.applied, label });
   }
   const moves: { time: number; label: string }[] = [];
@@ -652,6 +696,9 @@ document.addEventListener("click", (e) => {
       localStorage.setItem("war-quality", String(view.quality()));
       describeQuality();
       break;
+    case "next-move":
+      nextMove();
+      break;
     case "combo":
       nextCombo();
       break;
@@ -686,7 +733,7 @@ document.addEventListener("click", (e) => {
       if (replay) play(false);
       show(
         "How to play",
-        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix ${types.length} types, or roll the dice for a surprise army. Search by name or power. Select a faction to add every member at once. Matchups opens full-team battles or lets you compare any two opponents and load a duel. The cards show base damage before counters, buffs and dodges. Strong characters use their usual forms, without one-off power boosts. Cross-universe scaling is estimated. Restore armies brings back your earlier lineup. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press V or tap the tracked portrait for a close-up. Repeat to cycle living fighters. In close-up, the Star Wars and Mercenary portraits show the current combat state. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Next combo (J) tracks the next exchange, including team attacks and rescues. Next impact (I) moves the camera to a collapse or explosion. Pause first to inspect the impact frame. C returns to the cinematic camera. Press G for graphics presets, exposure and focus blur. Press P to pause and capture a clean PNG. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
+        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix ${types.length} types, or roll the dice for a surprise army. Search by name or power. Select a faction to add every member at once. Matchups opens full-team battles or lets you compare any two opponents and load a duel. The cards show base damage before counters, buffs and dodges. Strong characters use their usual forms, without one-off power boosts. Cross-universe scaling is estimated. Restore armies brings back your earlier lineup. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press V or tap the tracked portrait for a close-up. Repeat to cycle living fighters. In close-up, the Star Wars and Mercenary portraits show the current combat state. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Next move (K) follows a fighter through an individual technique. Pause first to inspect its release. Next combo (J) tracks the next exchange, including team attacks and rescues. Next impact (I) moves the camera to a collapse or explosion. Pause first to inspect the impact frame. C returns to the cinematic camera. Press G for graphics presets, exposure and focus blur. Press P to pause and capture a clean PNG. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
       );
       break;
     case "close":
@@ -839,6 +886,7 @@ document.addEventListener("input", (e) => {
     return;
   }
   if (el.type === "range") {
+    featuredMove = undefined;
     play(false);
     time =
       replay!.duration - Number(el.value) < 0.002
@@ -890,6 +938,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key.toLowerCase() === "r") view.home();
   if (!replay) return;
   if (e.key.toLowerCase() === "v") view.inspect();
+  if (e.key.toLowerCase() === "k") nextMove();
   if (e.key.toLowerCase() === "j") nextCombo();
   if (e.key.toLowerCase() === "i") nextImpact();
   if (e.key.toLowerCase() === "c") toggleCamera();
@@ -968,21 +1017,59 @@ function tick(now: number) {
         $("#tracked b").textContent = names[side] + " " + unit.name;
       }
       badge.classList.toggle("close", view.close());
+      const sheet = score(replay, units),
+        move = actionAt(sheet, tracked, time),
+        reaction = reactionAt(sheet, tracked, time);
+      const showing =
+        featuredMove?.hit.from === tracked &&
+        time >= featuredMove.start - 0.06 &&
+        time < Math.max(featuredMove.end, featuredMove.contact + 0.12)
+          ? featuredMove
+          : undefined;
+      const currentMove = move?.move ? move : showing;
+      const phase =
+        currentMove &&
+        (time < currentMove.release - 0.065
+          ? "Windup"
+          : time <= currentMove.release + 0.074
+            ? "Release"
+            : time < currentMove.contact
+              ? "In flight"
+              : "Recovery");
+      const activePair = sheet.pairs[tracked].find(
+        (e) => time >= e.start && time < (e.abort ?? e.end),
+      );
+      const state = !hp
+        ? ""
+        : activePair
+          ? labels[activePair.kind]
+          : currentMove?.move
+            ? currentMove.move.name + " · " + phase
+            : reaction && time - reaction.contact < 0.28
+              ? reaction.hit.evade
+                ? "Evading"
+                : reaction.hit.ward
+                  ? "Guarding"
+                  : reaction.region === 3
+                    ? "Stumbling"
+                    : "Reeling"
+              : move?.hit.signature;
       $("#tracked span").textContent =
         (hp ? hp + " / " + unit.hp + " HP" : "Fallen") +
         " · " +
-        (kind >= 77 && view.close()
-          ? weaponState(
-              kind,
-              tracked,
-              time,
-              replay,
-              score(replay, units),
-              frame[tracked * stride + 6] / unit.hp,
-              readout,
-              0,
-            )
-          : n + (n === 1 ? " kill" : " kills"));
+        (state ||
+          (kind >= 77 && view.close()
+            ? weaponState(
+                kind,
+                tracked,
+                time,
+                replay,
+                score(replay, units),
+                frame[tracked * stride + 6] / unit.hp,
+                readout,
+                0,
+              )
+            : n + (n === 1 ? " kill" : " kills")));
       $<HTMLMeterElement>("#tracked meter").value = hp / unit.hp;
     }
     $("#left").textContent = String(total[0]);

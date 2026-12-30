@@ -40,6 +40,9 @@ export function effects(scene: T.Scene, camera: T.Camera) {
    coord=uv*2.-1.;tint=instanceColor;opacity=instanceMatrix[1][1];
    phase=instanceMatrix[2][2];
    vec4 center=modelViewMatrix*instanceMatrix[3];
+   // Fade near-camera dust sheets that would cover a whole duel at once.
+   float broad=smoothstep(1.2,3.2,instanceMatrix[0][0]);
+   opacity*=mix(1.,smoothstep(.55,6.5,-center.z),broad);
    center.xy+=position.xy*instanceMatrix[0][0];
    gl_Position=projectionMatrix*center;
   }`,
@@ -1416,6 +1419,90 @@ export function effects(scene: T.Scene, camera: T.Camera) {
           halo(px, 0.21 + n * 0.16, pz, r * (1.04 + n * 0.065), c, f * 2.24);
         if (h.grounded) puff(px, 0.05, pz, 1.91, f * 0.41, soil);
       }
+      if (a.move && primary && a.landed) {
+        const { tactic, form } = a.move;
+        const color =
+          hero(k)?.tint ?? (units[h.from].side ? "#ff8463" : "#a2daff");
+        // At impact, short streamers turn in the impulse direction. These
+        // use recorded contact coordinates, including during reverse seeks.
+        if (age >= 0 && age < 0.245) {
+          const fade = 1 - age / 0.245;
+          const axis =
+            tactic === "turn" ? ((h.attack! + h.from) % 2 ? 1 : -1) : 0;
+          const dir = tactic === "hook" ? -1 : axis ? 0 : 1;
+          const tall =
+            tactic === "lift" ? 0.94 : tactic === "trip" ? -0.5 : 0.1;
+          if (["drive", "turn", "hook", "lift", "trip"].includes(tactic)) {
+            for (let j = -2; j <= 2; j++) {
+              const vx = dx * dir + dz * (axis + 0.16 * j),
+                vz = dz * dir - dx * (axis + 0.16 * j),
+                vy = tall + j * 0.065;
+              const r = (0.12 + age * 4.7) * (1 - 0.11 * Math.abs(j));
+              streak(
+                x + r * vx,
+                y + r * vy,
+                z + r * vz,
+                vx,
+                vy,
+                vz,
+                0.51 * fade,
+                0.022 * fade,
+                color,
+                1.9 * fade,
+              );
+            }
+            if (
+              (tactic === "trip" || form === "hammer") &&
+              frame[h.to * stride + 9] < 0.2
+            )
+              puff(x, 0.09, z, 1.33 - 0.88 * fade, 0.42 * fade, soil);
+          }
+          if (tactic === "pierce" || h.converted) {
+            sparks(a, age, 7, 1.36);
+            flash(x, y, z, 9 * fade, 2.6, true, color);
+          }
+        }
+        if (
+          age >= 0 &&
+          age < 0.62 &&
+          (h.covered !== undefined || tactic === "brace")
+        ) {
+          const i = h.covered ?? h.from,
+            j = i * stride,
+            skin = hero(units[i].kind);
+          const cy = frame[j + 9] + (skin?.flight ?? 0) * frame[j + 8] + 0.16;
+          const r = types[units[i].kind].r + 0.18,
+            fade = 1 - ease(0.13, 0.62, age);
+          if (t < replay.deaths[i]) {
+            for (let n = 0; n < 2; n++)
+              halo(
+                frame[j],
+                cy + n * 0.16 + age * 0.44,
+                frame[j + 1],
+                r * (0.92 + age * 0.21),
+                color,
+                fade * 1.6,
+              );
+            if (i !== h.from && t < replay.deaths[h.from] && age < 0.32) {
+              const f = age / 0.32,
+                vx = frame[j] - frame[h.from * stride],
+                vz = frame[j + 1] - frame[h.from * stride + 1];
+              streak(
+                frame[j] - vx * (1 - f),
+                cy + 0.4 + Math.sin(f * Math.PI) * 0.4,
+                frame[j + 1] - vz * (1 - f),
+                vx,
+                0.6 - f,
+                vz,
+                0.58,
+                0.048,
+                color,
+                2.5,
+              );
+            }
+          }
+        }
+      }
       if (primary) blades.sweep(sheet, a, t, units, replay);
       if (h.revived && age >= 0 && age < 1.08) {
         for (let j = 0; j < 3; j++)
@@ -1592,7 +1679,16 @@ export function effects(scene: T.Scene, camera: T.Camera) {
             7,
           );
         } else if (age < 0) {
-          const arc = k === 11 ? 5.7 : k === 2 ? Math.min(2.5, dist * 0.13) : 0;
+          const arc =
+            k === 11
+              ? a.move?.form === "lob"
+                ? 7.4
+                : a.move?.form === "salvo"
+                  ? 3.2
+                  : 5.7
+              : k === 2
+                ? Math.min(4.2, dist * (a.move?.form === "high" ? 0.24 : 0.115))
+                : 0;
           const height = sy + (y - sy) * u + 4 * arc * u * (1 - u);
           const px = ox + u * (x - ox),
             pz = oz + u * (z - oz);

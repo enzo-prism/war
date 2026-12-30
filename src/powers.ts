@@ -4,7 +4,7 @@ import { profiles } from "./affinity.ts";
 // Each move has an activation cadence and an opponent-dependent payload.
 // Distances are metres, durations seconds. Damage is a multiplier on a
 // regular attack, before the defender's resistances and support effects.
-type Effect = {
+export type Effect = {
   power?: number;
   push?: number;
   lift?: number;

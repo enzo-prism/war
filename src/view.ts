@@ -203,6 +203,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     rail = undefined;
   });
   let close = false;
+  let moveTarget = -1;
   let follow = -1,
     rendered: Replay | undefined,
     current = 0;
@@ -227,7 +228,15 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
       f ? read(i * stride + 1) : u.z,
     );
   }
-  function focus(i = -1) {
+  function focus(
+    i = -1,
+    shot?: { at: number; replay: Replay; target: number },
+  ) {
+    moveTarget = shot?.target ?? -1;
+    if (shot) {
+      current = shot.at;
+      rendered = shot.replay;
+    }
     const living = units
       .map((_, i) => i)
       .filter((i) => current < (rendered?.deaths[i] ?? Infinity));
@@ -245,6 +254,35 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     const u = units[i],
       r = types[u.kind].r;
     controls.target.copy(coordinates(i));
+    if (shot) {
+      const axis = coordinates(shot.target).sub(controls.target);
+      const span = axis.length();
+      const near = span < 6.4;
+      const radius = Math.max(
+        1.36,
+        r * 1.66,
+        (hero(u.kind)?.height ?? 1.8) * 0.77,
+        near ? (hero(units[shot.target].kind)?.height ?? 1.8) * 0.67 : 0,
+      );
+      const dist = Math.max(
+        radius * 3.12,
+        near
+          ? (span + radius * 1.48) / (0.79 * camera.aspect)
+          : (radius * 1.84) / camera.aspect,
+      );
+      controls.target.copy(moveCenter(i));
+      axis.y = 0;
+      if (axis.lengthSq() < 0.0001) axis.x = 1;
+      axis.normalize();
+      camera.position
+        .copy(controls.target)
+        .addScaledVector(axis, near ? 0.25 * radius : 0.96 * radius);
+      camera.position.add(
+        new T.Vector3(-axis.z, 0.21, axis.x).multiplyScalar(dist),
+      );
+      controls.update();
+      return;
+    }
     camera.position
       .copy(controls.target)
       .add(
@@ -260,7 +298,18 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     return new T.Vector3(0, spec.height * 0.842, 0).applyMatrix4(figure.matrix);
   }
   // Set an initial three-quarter angle, then let the player orbit freely.
+  function moveCenter(i: number) {
+    const p = coordinates(i);
+    if (moveTarget < 0) return p;
+    const d = coordinates(moveTarget).sub(p);
+    // Share the frame up close, but keep the shooter legible across the map.
+    return p.addScaledVector(
+      d,
+      Math.min(0.48, 1.35 / Math.max(0.01, d.length())),
+    );
+  }
   function inspect() {
+    moveTarget = -1;
     if (!rendered) return;
     const alive = units
       .map((_, i) => i)
@@ -372,7 +421,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     rendered = replay;
     current = replay ? time : 0;
     if (follow >= 0) {
-      const target = close ? portrait(follow) : coordinates(follow);
+      const target = close ? portrait(follow) : moveCenter(follow);
       if (replay && time >= replay.deaths[follow]) target.y = 0.48;
       camera.position.add(target.clone().sub(controls.target));
       controls.target.copy(target);

@@ -4,7 +4,7 @@ import { ease } from "./motion.ts";
 
 // Shoulder pitch, elbow flexion and abduction in radians. The lead side
 // mirrors with the initiating hand. Tick numbers match the contact table.
-const hands = {
+export const hands = {
   rest: [-0.29, -0.71, 0.13],
   guard: [-0.74, -1.96, -0.23],
   shield: [-1.14, -1.64, -0.44],

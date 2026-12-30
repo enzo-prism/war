@@ -18,13 +18,17 @@ export function reach(
   const dt = t - hit.contact;
   if (
     !hit.landed ||
-    hit.hit.technique !== "strike" ||
+    (!hit.move && hit.hit.technique !== "strike") ||
     dt < -0.145 ||
     dt > 0.105 ||
     data[off + 43] < 0.3 ||
-    !/hook|spike|feed|return|pass|rush|save|check|jab|blind spot|punch|slingshot|sky strike|counter|jaw|strike|uppercut|launcher/i.test(
-      hit.hit.combo ?? "",
-    ) ||
+    (hit.move
+      ? !["jab", "cross", "palm", "glide", "rise", "hook", "grasp"].includes(
+          hit.move.form,
+        )
+      : !/hook|spike|feed|return|pass|rush|save|check|jab|blind spot|punch|slingshot|sky strike|counter|jaw|strike|uppercut|launcher/i.test(
+          hit.hit.combo ?? "",
+        )) ||
     /leg|shoulder|wrist|guard|forearm/i.test(hit.hit.combo ?? "")
   )
     return;

@@ -1,6 +1,7 @@
 import { type Breakage, destruction, outposts } from "./destruction.ts";
 import { combination, grounds } from "./sequence.ts";
-import { trigger } from "./powers.ts";
+import { arsenal, chooseForm, resolveForm } from "./techniques.ts";
+import { trigger, type Effect } from "./powers.ts";
 import {
   district,
   lengths,
@@ -291,6 +292,9 @@ export type Hit = {
   event?: string;
   combo?: string;
   attack?: number;
+  form?: number;
+  covered?: number;
+  converted?: boolean;
   secondary?: boolean;
   damage?: number;
   pin?: number;
@@ -321,6 +325,10 @@ export function simulate(units: Fighter[], seed: number): Replay {
   const random = seeded(seed),
     hits: Hit[] = [],
     frames: Float32Array[] = [];
+  const formationSlots = [
+    new Uint8Array(types.length),
+    new Uint8Array(types.length),
+  ];
   const fighters = units.map((u, i) => ({
     ...u,
     i,
@@ -348,6 +356,11 @@ export function simulate(units: Fighter[], seed: number): Replay {
     dodgeReady: 0,
     champion: hero(u.kind),
     strikes: 0,
+    forms: 0,
+    previous: -1,
+    window: 0,
+    slot: formationSlots[u.side][u.kind]++,
+    reset: false,
     wounds: 0,
     revived: false,
     slow: 0,
@@ -957,6 +970,31 @@ export function simulate(units: Fighter[], seed: number): Replay {
                   ? 0.5
                   : 1);
         const sig = trigger(a.kind, a.strikes);
+        let form: number | undefined;
+        if (!sig) {
+          const pressured =
+            t - a.impact < 0.63 ||
+            (a.hp < a.stat.hp * 0.32 && b.hp > b.stat.hp * 0.24);
+          const opening =
+            b.window > t ||
+            b.exposed > t ||
+            b.snared > t ||
+            b.airborne ||
+            b.hp < b.stat.hp * 0.33;
+          // In a lull, return to an ordinary attack between full sets.
+          if (a.forms === 7 && !a.reset && !pressured && !opening) {
+            a.reset = true;
+          } else {
+            const style =
+              a.slot === 0
+                ? 0
+                : 1 + (((seed + a.slot + a.kind + a.strikes) >>> 0) % 2);
+            form = chooseForm(a.forms, a.previous, pressured, opening, style);
+            a.previous = form;
+            a.forms = (a.forms === 7 ? 0 : a.forms) | (1 << form);
+            a.reset = false;
+          }
+        }
         const splash =
           sig?.resolve(b.profile).splash ??
           (spec
@@ -1045,6 +1083,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
                             : 0.2;
           const hit: Hit = {
             attack: a.strikes,
+            form: o === b ? form : undefined,
             aim:
               spec &&
               spec.range >= 5 &&
@@ -1283,7 +1322,14 @@ export function simulate(units: Fighter[], seed: number): Replay {
         continue;
       }
       const sig = hit.signature ? trigger(src.kind, hit.attack!) : undefined;
-      const ability = sig?.resolve(a.profile);
+      const tactic =
+        hit.form === undefined ? undefined : arsenal[src.kind][hit.form].tactic;
+      const opening =
+        a.window > t || a.exposed > t || a.snared > t || a.airborne;
+      const skill =
+        tactic && resolveForm(tactic, a.profile, opening, a.shield > t);
+      const ability: Effect | undefined = skill ?? sig?.resolve(a.profile);
+      if (tactic === "cleave" && opening) hit.converted = true;
       const field =
         effect?.id !== "shayera" &&
         support.some(
@@ -1364,6 +1410,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
         power *
         rule.scale *
         (ability?.power ?? 1) *
+        (a.window > t && !environmental && !special ? 1.09 : 1) *
         (a.shield > t ? 0.74 : 1) *
         falloff *
         reactive *
@@ -1433,6 +1480,33 @@ export function simulate(units: Fighter[], seed: number): Replay {
         a.slow = t + 1.12;
         if (effect.id === "gda") a.ready = Math.max(a.ready, t + 0.33);
       }
+      if (!special) a.window = skill?.window ? t + skill.window : 0;
+      if (skill && src.hp > 0) {
+        if (skill.tempo && !src.busy)
+          src.ready = Math.max(
+            t + 0.08,
+            src.ready - src.stat.period * skill.tempo,
+          );
+        if (skill.cover) {
+          let ward = src,
+            ratio = 1;
+          for (const ally of alive) {
+            if (
+              ally === src ||
+              ally.side !== src.side ||
+              ally.hp <= 0 ||
+              distance(ally, src) > 36
+            )
+              continue;
+            if (ally.hp / ally.stat.hp < ratio) {
+              ratio = ally.hp / ally.stat.hp;
+              ward = ally;
+            }
+          }
+          hit.covered = ward.i;
+          ward.shield = Math.max(ward.shield, t + skill.cover);
+        }
+      }
       if (ability) {
         if (ability.pin) {
           hit.pin = Math.max(hit.pin ?? 0, ability.pin);
@@ -1440,7 +1514,8 @@ export function simulate(units: Fighter[], seed: number): Replay {
           a.snared = Math.max(a.snared, t + ability.pin);
         }
         if (ability.stagger) a.ready = Math.max(a.ready, t + ability.stagger);
-        if (ability.slow) a.slow = Math.max(a.slow, t + ability.slow);
+        if (ability.slow && !(skill && (grab || a.busy)))
+          a.slow = Math.max(a.slow, t + ability.slow);
         if (ability.mark) a.exposed = Math.max(a.exposed, t + ability.mark);
         if (ability.weaken)
           a.weakened = Math.max(a.weakened, t + ability.weaken);
@@ -1466,7 +1541,13 @@ export function simulate(units: Fighter[], seed: number): Replay {
               Math.max(0, len - src.stat.r - a.stat.r),
               ability.pull ?? 0,
             );
-          if (push) a.impulseSource = src.i;
+          const cross =
+            (skill?.side ?? 0) * mass * ((hit.attack! + src.i) % 2 ? 1 : -1);
+          if (cross) {
+            a.kx += cross * uz;
+            a.kz -= cross * ux;
+          }
+          if (push || cross) a.impulseSource = src.i;
           a.kx += push * ux;
           a.kz += push * uz;
           if (ability.lift) {
@@ -1474,7 +1555,17 @@ export function simulate(units: Fighter[], seed: number): Replay {
             a.vy = Math.max(a.vy, Math.sqrt(30 * ability.lift * mass));
           }
         }
+        if (skill && src.hp > 0 && !src.busy && !grab && src.snared <= t) {
+          const step =
+            Math.min(
+              skill.advance ?? 0,
+              Math.max(0, len - src.stat.r - a.stat.r - 0.12),
+            ) - (skill.back ?? 0);
+          src.kx += ux * step;
+          src.kz += uz * step;
+        }
         if (
+          src.hp > 0 &&
           ability.dash &&
           !hit.secondary &&
           !src.busy &&

@@ -1,3 +1,4 @@
+import { sampleForm, timing } from "./formPose";
 import { reach } from "./reach";
 import { balance, combination } from "./sequence";
 import { weaponState } from "./weaponState";
@@ -79,7 +80,8 @@ export function stance(
             time,
           )
       : 0;
-  const special = spec && active ? ((active.hit.attack ?? 1) + i) % 5 : 0;
+  const special =
+    spec && active && !active.move ? ((active.hit.attack ?? 1) + i) % 5 : 0;
   const elapsed = incoming ? time - incoming.contact : 10;
   const dodge = incoming?.hit.evade ?? false;
   const guard = dodge || incoming?.guarded || !!incoming?.hit.ward;
@@ -252,6 +254,207 @@ export function stance(
   const pair = sheet?.pairs[i].find(
     (e) => e.start <= time && time < (e.abort ?? e.end + 0.29),
   );
+  if (!dead && !pair && active?.move) {
+    const { form, tactic } = active.move;
+    const { snap, load, weight, pass, pre } = timing(active, time);
+    const side = facing,
+      cock = load * (1 - snap),
+      push = (snap - pass * 0.6) * weight;
+    const jumpArc = Math.sin(Math.PI * clamp((pre + 0.02) * 0.87));
+    const reach = Math.min(1.5, height / 1.8);
+    let rise = 0,
+      pitch = 0,
+      roll = 0,
+      turn = 0,
+      advance = 0,
+      slide = 0;
+    switch (form) {
+      case "wheel":
+        turn = Math.PI * 2 * ease(0.04, 0.97, pre);
+        rise = 0.18 * jumpArc;
+        roll = 0.16 * cock;
+        break;
+      case "vault":
+        pitch = Math.PI * 2 * ease(0.04, 0.96, pre);
+        rise = jumpArc * (k === 85 ? 1.31 : 1.04);
+        advance = 0.16 * push;
+        break;
+      case "dive":
+        rise = 0.64 * cock + 0.22 * jumpArc;
+        pitch = 0.24 * push - 0.14 * cock;
+        roll = 0.19 * cock;
+        break;
+      case "leap":
+        rise = 0.62 * jumpArc;
+        pitch = 0.15 * push;
+        advance = 0.19 * push;
+        break;
+      case "rear":
+        pitch = -0.32 * cock - 0.15 * push;
+        rise = 0.18 * cock;
+        break;
+      case "bank":
+        roll = 0.38 * cock - 0.22 * push;
+        slide = 0.26 * weight;
+        turn = 0.17 * push;
+        break;
+      case "swoop":
+        roll = 0.45 * cock - 0.24 * push;
+        rise = 0.45 * cock;
+        slide = 0.56 * weight;
+        break;
+      case "sweep":
+        rise = -0.09 * weight;
+        turn = 0.41 * cock - 0.39 * push;
+        roll = 0.17 * push;
+        break;
+      case "duck":
+        roll = -0.32 * cock + 0.18 * push;
+        slide = -0.24 * cock;
+        rise = -0.12 * cock;
+        break;
+      case "strafe":
+        slide = 0.25 * weight;
+        roll = -0.18 * cock;
+        break;
+      case "glide":
+        rise = 0.33 * weight;
+        pitch = 0.32 * push;
+        advance = 0.17 * push;
+        break;
+      case "pounce":
+        rise = 0.25 * jumpArc;
+        advance = 0.24 * push;
+        pitch = -0.22 * cock + 0.15 * push;
+        break;
+      case "bite":
+        turn = 0.21 * cock - 0.17 * push;
+        pitch = 0.13 * push;
+        advance = 0.12 * push;
+        break;
+      case "ram":
+        pitch = 0.19 * push;
+        advance = 0.22 * push - 0.09 * cock;
+        break;
+      case "knee":
+      case "rise":
+        rise = 0.21 * push;
+        pitch = -0.1 * push;
+        advance = 0.12 * push;
+        break;
+      case "trample":
+        rise = 0.17 * jumpArc;
+        pitch = -0.1 * cock + 0.12 * push;
+        advance = 0.26 * push;
+        break;
+      case "lob":
+      case "high":
+        pitch = -0.14 * cock - 0.065 * push;
+        break;
+      case "salvo":
+        pitch = -0.045 * recoil;
+        turn = 0.05 * weight * Math.sin(15 * pass);
+        break;
+      case "siege":
+        pitch = 0.032 * cock - 0.055 * recoil;
+        advance = -0.13 * recoil;
+        break;
+      case "broadside":
+        turn = 0.25 * cock - 0.09 * push;
+        slide = 0.11 * weight;
+        break;
+      case "brace":
+      case "guard":
+        pitch = 0.11 * cock;
+        rise = -0.06 * weight;
+        break;
+      case "pull":
+      case "grasp":
+        pitch = 0.19 * cock - 0.15 * push;
+        turn = -0.18 * cock + 0.25 * push;
+        break;
+      case "backhand":
+      case "hook":
+        turn = 0.29 * cock - 0.22 * push;
+        roll = 0.11 * push;
+        break;
+      case "hammer":
+        rise = 0.21 * cock;
+        pitch = -0.11 * cock + 0.13 * push;
+        break;
+      case "nova":
+        rise = 0.28 * push;
+        roll = 0.12 * cock;
+        break;
+      default:
+        advance = 0.09 * push - 0.06 * cock;
+        break;
+    }
+    if (tactic === "retreat") advance -= 0.11 * pass * weight;
+    if (machine) {
+      pitch *= 0.32;
+      roll *= 0.2;
+      turn *= 0.56;
+      rise = 0;
+    }
+    const center = height * (machine ? 0.23 : 0.49);
+    // Keep the rotation pivot at the hips, including through a full vault.
+    const local = new T.Vector3(0, center, 0);
+    base.position.add(local.clone().applyQuaternion(base.quaternion));
+    base.rotation.x += pitch;
+    base.rotation.y += side * turn;
+    base.rotation.z += side * roll;
+    base.position.sub(local.applyQuaternion(base.quaternion));
+    base.position.x +=
+      reach *
+      (Math.sin(yaw) * advance * extension + Math.cos(yaw) * slide * side);
+    base.position.z +=
+      reach *
+      (Math.cos(yaw) * advance * extension - Math.sin(yaw) * slide * side);
+    base.position.y += rise * reach;
+    if (k < 17) {
+      if (form === "high" || form === "lob")
+        grip.pitch -= 0.38 * cock + 0.19 * push;
+      if (form === "strafe" || form === "bank") {
+        grip.roll += 0.37 * cock;
+        grip.x += 0.1 * side * weight;
+      }
+      if (form === "brace" || form === "aim") {
+        grip.y += 0.075 * weight;
+        grip.z -= 0.082 * cock;
+      }
+      if (form === "salvo")
+        grip.z -= 0.09 * weight * Math.sin(pass * 2 * Math.PI) ** 2;
+      if (form === "point") {
+        grip.z += 0.12 * push;
+        grip.y += 0.09 * cock;
+      }
+      if (form === "sweep" || form === "duck") {
+        grip.pitch += 0.42 * push;
+        grip.y -= 0.29 * weight;
+      }
+      if (form === "guard" || form === "backhand") {
+        grip.roll -= 0.52 * cock;
+        grip.yaw += 0.71 * weight - 0.81 * push;
+      }
+      if (form === "draw" && k === 13) {
+        grip.y -= 0.23 * cock;
+        grip.yaw += 0.49 * cock;
+      }
+    }
+  }
+  if (!dead && !pair && incoming?.move && !machine) {
+    const s =
+      incoming.dx * Math.cos(yaw) - incoming.dz * Math.sin(yaw) >= 0 ? 1 : -1;
+    const recoil = reaction * (guard ? 0.34 : 1);
+    if (incoming.region === 3) {
+      base.rotation.z += s * 0.22 * recoil;
+      base.position.y -= 0.14 * recoil;
+    } else if (incoming.move.tactic === "turn")
+      base.rotation.y += s * 0.68 * recoil;
+    else if (incoming.move.tactic === "hook") base.rotation.x += 0.22 * recoil;
+    else if (incoming.region === 0) base.rotation.x -= 0.17 * recoil;
+  }
   if (!dead && !pair && k >= 77) {
     const cast = active?.hit.signature ? attack : 0;
     if (k === 85) base.position.y += 0.83 * attack + 0.22 * wind;
@@ -651,6 +854,14 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
             const e = sheet.pairs[i].find(
               (p) => p.start <= time && time < (p.abort ?? p.end + 0.19),
             );
+            if (!e && replay && time < replay.deaths[i])
+              sampleForm(
+                actionAt(sheet, i, time),
+                reactionAt(sheet, i, time),
+                time,
+                data,
+                off + 36,
+              );
             if (e) {
               if (k === 37 && i === e.from && e.kind === "rake") {
                 // One braced fist, one delayed blade. Both hands open

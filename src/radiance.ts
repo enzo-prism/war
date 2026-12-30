@@ -109,7 +109,7 @@ void main(){
      float radial=dot(delta,delta)/(r*r);
      if(radial<1.){
        float detail=texture(clouds,delta*.16-vec3(.15,.24,0.)*p.w).r;
-       dust+=.53*(1.-smoothstep(.19,1.,radial))*smoothstep(.22,.72,detail)*(1.-smoothstep(.15,2.9,p.w));
+       dust+=.53*smoothstep(.25,4.7,length(w-origin))*(1.-smoothstep(.19,1.,radial))*smoothstep(.22,.72,detail)*(1.-smoothstep(.15,2.9,p.w));
      }
    }
    vec3 source=sky*.43+sun*sunMask*(.71-.32*dusk+1.41*phase);

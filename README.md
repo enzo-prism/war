@@ -4,6 +4,12 @@
 
 A two-army 3D battle simulator for the browser. Send a Spartan phalanx against WWII tanks, put a dragon over a cavalry charge, or roll the dice for two surprise armies. Each side can field 100 units drawn from 89 types.
 
+## Individual moves
+
+Try [Samurai vs Ninja](https://war-battlefield.vercel.app/?duel=13,14&map=jungle&seed=2223) or [Dragon vs Giant](https://war-battlefield.vercel.app/?duel=10,4&map=desert&seed=2223). In Matchups, expand **Combat moves** under either fighter to see all three options. Start the battle, slow to 0.25× and press **K**. Pause first to inspect the release just before the impact flash. Repeated taps cycle through landed techniques, including simultaneous trades. **J** still jumps to paired and team exchanges.
+
+Every unit has an entry, a follow-up and a defensive answer. A fresh fighter usually leads with the entry. A recent hit or low health can favor the defensive answer. A trapped or vulnerable opponent invites a follow-up. An opening lasts 1.54 seconds or until the next ordinary hit, including one from an ally. A cover move protects the most injured nearby ally by health fraction within six metres, or the attacker if no wounded ally is in range. Each unit spends its three options without repeating before it resets. Some short fights end before all three appear.
+
 ## Team attacks
 
 Start either 2v2 battle, choose **0.25×** and use **Next combo** or **J** to frame an exchange. Pausing first lets you step between exchanges without resuming playback.
@@ -85,6 +91,7 @@ Try sending Anissa after a firing line, keeping Argall close to your front rank 
 | Mute all audio | Speaker in the upper right |
 | Reset camera | R or the circular arrow |
 | Pause or resume | Space |
+| Follow the next individual move | K or Next move |
 | Jump to a combat exchange | J or Next combo when available |
 | Jump to a collapse or fuel explosion | I or Next impact when available |
 | Jump one second | Left or right arrow |
@@ -141,6 +148,7 @@ Add `profile=1` to any replay URL to enable GPU timing where available. Inspect 
 - `src/destruction.ts` schedules shock propagation and secondary failures. `src/ruins.ts` builds structures from separate pieces. `src/fracture.ts` precomputes 24 Hz fragment motion with angular velocity, mass-weighted collisions and ground friction. `src/ground.ts` updates only the affected regions of the ground mesh.
 - `src/actors.ts` and `src/rig.ts` batch models by team and type, then animate them with vertex weights and per-instance attributes. Animation and effects run on replay time so you can inspect a paused impact from another angle.
 - `src/cast.ts` defines eight extra groups. `src/affinity.ts` calculates pair interactions. `src/atlasModels.ts` and `src/mech.ts` build the original four atlas teams. `src/duelists.ts` and `src/weaponState.ts` add the Star Wars and Mercenaries models, weapon states and close-up readouts. `src/champions.ts`, `src/faces.ts` and `src/sculpt.ts` build procedural meshes. `src/championRig.ts` animates the mesh sections, capes and braid for both visible and shadow passes. `src/cloth.ts` samples recent motion for delayed fabric response. Distant champions use reduced meshes.
+- `src/techniques.ts` defines 267 named moves using 17 tactical effects. `src/formPose.ts` samples 46 shared movement tracks and target reactions. Weapon handling, footwork, body motion, machine recoil and creature poses also depend on the unit rig. Paired moves take over the pose at contact.
 - `src/choreography.ts` samples mirrored arm, torso, gaze and leg tracks across thirty exchanges. Three include a separate assist track. `src/sequence.ts` describes movement and release arcs. `src/reach.ts` solves elbow and wrist positions on selected close-range strikes. `src/damage.ts` reconstructs the last eight surface impacts and four accumulated injury weights per fighter on seek. `src/scars.ts` shades the marks in bind space. Hit locations are estimates based on attack type and direction. The models and key poses are artistic interpretations.
 - `src/motion.ts` uses resolved simulation ticks to time attacks, reactions, weapon poses and effects. `src/weights.ts` finds the hands in the model topology. The vertex shader solves elbow positions for the moving grips.
 - `src/effects.ts` samples projectile flights, flames, sparks and debris. `src/ribbons.ts` reconstructs the blade path at twelve points from the same transforms as the weapon.

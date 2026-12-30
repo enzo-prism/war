@@ -1622,3 +1622,55 @@ a.save {
   background: #392f22;
   border-color: currentColor;
 }
+
+.moves {
+  border-block: 1px solid var(--edge);
+  margin: 9px 0;
+  padding: 7px 0;
+}
+.moves summary {
+  cursor: pointer;
+  color: var(--gold);
+  font: 700 17px var(--display);
+}
+.moves[open] b {
+  font-size: 17px;
+}
+.moves p {
+  color: #d9d9e3;
+  font-size: 14px;
+}
+#tracked div {
+  max-width: min(62vw, 330px);
+}
+#tracked span {
+  line-height: 1.16;
+}
+@media (max-width: 660px) {
+  .moves summary,
+  .moves[open] b {
+    font-size: 15px;
+  }
+  .moves p {
+    font-size: 12px;
+  }
+  #tracked:not([hidden]) {
+    width: max-content;
+    max-width: 90vw;
+  }
+}
+@media (max-width: 660px) {
+  #tracked:not([hidden]) {
+    left: 12px;
+    translate: 0;
+    max-width: calc(100vw - 74px);
+    gap: 7px;
+    padding: 7px;
+  }
+  #tracked div {
+    min-width: 0;
+  }
+  #tracked span {
+    overflow-wrap: anywhere;
+  }
+}
