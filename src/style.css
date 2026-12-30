@@ -882,3 +882,39 @@ dialog .gold,
     min-width: 105px;
   }
 }
+#tools [data-cmd="music"][aria-pressed="true"] {
+  color: #ffca54;
+}
+#tools [data-cmd="music"][aria-pressed="false"] {
+  color: #aaa;
+}
+#tools [data-cmd="music"][aria-pressed="false"]::after {
+  content: "";
+  position: absolute;
+  width: 22px;
+  height: 2px;
+  background: #dadade;
+  transform: rotate(45deg);
+  box-shadow: 0 1px 1px #151515;
+}
+#player [data-cmd="cinema"][aria-pressed="true"] {
+  color: var(--gold);
+  background: #ffbf2419;
+}
+@media (max-width: 490px) {
+  #player .icon {
+    width: 34px;
+    padding: 5px;
+  }
+  #player select {
+    width: 61px;
+    padding: 0 4px;
+  }
+  #player #edit {
+    padding: 0 6px;
+  }
+  #player {
+    gap: 4px;
+    padding-inline: 7px;
+  }
+}

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { bindHands } from "./weights";
 
 const cube = new T.BoxGeometry().toNonIndexed();
 const rock = new T.DodecahedronGeometry(0.5);
@@ -157,6 +158,7 @@ export function model(k: number) {
           g.setIndex(faces);
           g.translate(0, -0.066, 0);
         }
+        if (k < 18) bindHands(g, k, heights[k]);
         m.material.envMapIntensity = 0.84;
         return { geometry: g, material: m.material };
       }),
@@ -174,6 +176,31 @@ export function equipment(k: number) {
     m.box(brass, 0, 0.113, 0, 0.183, 0.036, 0.039);
     m.tube(steel, 0, 0.514, 0, 0.022, 0.036, 0.797, 4);
     m.tube(steel, 0, 0.956, 0, 0, 0.022, 0.089, 4);
+  } else if (k === 2) {
+    const point = (a: number) =>
+      new T.Vector3(0, Math.sin(a) * 0.87, (Math.cos(a) - 1) * 0.49);
+    for (const sign of [-1, 1]) {
+      const curve = new T.CatmullRomCurve3(
+        Array.from({ length: 9 }, (_, i) => point(i * sign * 0.136)),
+      );
+      m.add(
+        new T.TubeGeometry(curve, 16, 0.021, 7).toNonIndexed(),
+        wood,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+      );
+      const tip = point(1.088);
+      m.tube("#d6b587", 0, sign * tip.y * 0.5, tip.z, 0.003, 0.003, tip.y);
+      for (const t of [0.17, 0.24, 0.31]) {
+        const a = point(t * sign);
+        m.tube(brass, 0, a.y, a.z, 0.024, 0.024, 0.023, -t * sign * 0.6);
+      }
+    }
+    m.tube("#302319", 0, 0, 0, 0.024, 0.024, 0.23);
   } else if (k === 1) {
     m.tube(wood, 0, 0.06, 0, 0.02, 0.02, 2.045);
     m.tube(steel, 0, 1.266, 0, 0, 0.061, 0.391, 5);

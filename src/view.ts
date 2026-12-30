@@ -2,6 +2,8 @@ import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { armyMeshes } from "./actors";
 import { landscape } from "./terrain";
+import { direct } from "./director";
+import { film } from "./film";
 import { effects } from "./effects";
 import { type Fighter, type Replay, hz, stride, types } from "./battle.ts";
 import { Sculpt, colors } from "./models";
@@ -82,6 +84,17 @@ export function battlefield(canvas: HTMLCanvasElement) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   const sun = lights(scene);
+  const lens = film(renderer, camera);
+  const rim = new T.DirectionalLight(0xffc27e, 1.47);
+  rim.position.set(10, 9, -20);
+  scene.add(rim);
+  function lighting(index: number) {
+    sun.color.set([0xffdfaf, 0xfff1dd, 0xffefbd][index]);
+    sun.intensity = [3.73, 2.69, 3.32][index];
+    rim.color.set([0xffc987, 0xaddcff, 0xdbffa1][index]);
+    scene.environmentIntensity = [0.65, 0.68, 0.52][index];
+  }
+  lighting(0);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, {
@@ -109,6 +122,7 @@ export function battlefield(canvas: HTMLCanvasElement) {
   renderer.toneMappingExposure = 1.11;
   const flags = [standard(0), standard(1)];
   flags.forEach((f) => scene.add(f.root));
+  let biome = 0;
   const updateFx = effects(scene);
   const keys = new Set<string>(),
     dir = new T.Vector3();
@@ -117,6 +131,25 @@ export function battlefield(canvas: HTMLCanvasElement) {
   });
   window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
   window.addEventListener("blur", () => keys.clear());
+  let rail: ReturnType<typeof direct> | undefined;
+  const auto = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function cinema(replay?: Replay) {
+    if (!replay) {
+      rail = undefined;
+      return;
+    }
+    home();
+    rail = direct(
+      replay,
+      units,
+      camera.position,
+      controls.target,
+      camera.aspect,
+    );
+  }
+  controls.addEventListener("start", () => {
+    rail = undefined;
+  });
   let follow = -1,
     rendered: Replay | undefined,
     current = 0;
@@ -149,6 +182,7 @@ export function battlefield(canvas: HTMLCanvasElement) {
         -1;
     }
     if (i < 0) return;
+    rail = undefined;
     follow = i;
     const u = units[i],
       r = types[u.kind].r;
@@ -182,6 +216,7 @@ export function battlefield(canvas: HTMLCanvasElement) {
     if (e.button === 2) follow = -1;
   });
   function home() {
+    rail = undefined;
     follow = -1;
     const portrait = camera.aspect < 0.83;
     const panelSpace =
@@ -214,10 +249,7 @@ export function battlefield(canvas: HTMLCanvasElement) {
     controls.update();
   }
   function resize() {
-    renderer.setPixelRatio(
-      Math.min(devicePixelRatio, innerWidth < 800 ? 1.55 : 1.7),
-    );
-    renderer.setSize(innerWidth, innerHeight, false);
+    lens.resize();
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     home();
@@ -252,7 +284,11 @@ export function battlefield(canvas: HTMLCanvasElement) {
     const speed = Math.min(1, delta * controls.getDistance() * 0.58);
     const x = Number(keys.has("d")) - Number(keys.has("a")),
       z = Number(keys.has("s")) - Number(keys.has("w"));
-    if (x || z) follow = -1;
+    if (x || z) {
+      rail = undefined;
+      follow = -1;
+    }
+    if (rail && replay) rail(time, camera, controls.target);
     dir
       .set(x, 0, z)
       .applyAxisAngle(T.Object3D.DEFAULT_UP, controls.getAzimuthalAngle())
@@ -270,13 +306,17 @@ export function battlefield(canvas: HTMLCanvasElement) {
       scene.fog.far = 128 + limit;
     }
     const totals = actors.pose(time, replay);
-    updateFx(time, replay, units);
+    updateFx(time, replay, units, biome);
     terrain.animate(time);
     flags.forEach((f) => f.wave(time));
-    renderer.render(scene, camera);
+    lens.draw(scene, delta);
     return totals;
   }
   return {
+    auto,
+    cinema,
+    cinematic: () => !!rail,
+    camera,
     home,
     focus,
     tracked: () => follow,
@@ -284,6 +324,8 @@ export function battlefield(canvas: HTMLCanvasElement) {
     arrange,
     render,
     map(i: number) {
+      biome = i;
+      lighting(i);
       terrain.dispose();
       terrain = landscape(i, scene);
       terrain.fit(Math.max(14, ...units.map((u) => Math.hypot(u.x, u.z) + 1)));

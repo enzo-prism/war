@@ -9,6 +9,7 @@ import {
   Plus,
   Minus,
   ChevronDown,
+  Music,
   Volume2,
   VolumeX,
   CircleHelp,
@@ -28,6 +29,7 @@ import {
   Check,
   Maximize,
   Minimize,
+  Clapperboard,
   Crosshair,
 } from "lucide";
 import { battlefield } from "./view";
@@ -42,11 +44,20 @@ import {
   cap,
 } from "./battle.ts";
 import { maps } from "./terrain";
-import { sfx, toggle, unlock, soundOn } from "./audio";
+import {
+  mix,
+  musicOn,
+  toggleMusic,
+  sfx,
+  toggle,
+  unlock,
+  soundOn,
+} from "./audio";
 const icons = {
   Plus,
   Minus,
   ChevronDown,
+  Music,
   Volume2,
   VolumeX,
   CircleHelp,
@@ -66,6 +77,7 @@ const icons = {
   Check,
   Maximize,
   Minimize,
+  Clapperboard,
   Crosshair,
 };
 function refresh() {
@@ -133,13 +145,13 @@ function playback() {
   return `<div id="score">${shield(0)}<b id="left"></b><span>VS</span><b id="right"></b>${shield(1)}</div>
  <aside id="tracked" hidden><img alt=""><div><b></b><span></span><meter min="0" max="1"></meter></div>${btn("home", "x", "Stop following")}</aside>
  <div id="outcome" hidden><h2></h2><div></div><button data-cmd="again">${icon("rotate-ccw")}Replay</button><button class="gold" data-cmd="edit">New war</button></div>
- <div id="player"><button id="edit" data-cmd="edit">${icon("arrow-left")}Setup</button>${btn("focus", "crosshair", "Follow a fighter (F)")}${btn("again", "skip-back", "Restart replay")}${btn("play", playing ? "pause" : "play", "Play or pause")}<time id="now"></time><input aria-label="Battle timeline" type="range" min="0" max="${replay!.duration}" step=".001" value="0"><time>${clock(replay!.duration)}</time><select title="Playback speed" aria-label="Playback speed">${[0.1, 0.25, 0.5, 1, 1.5, 2, 4, 8].map((v) => `<option value="${v}" ${v === speed ? "selected" : ""}>${v}×</option>`).join("")}</select></div>`;
+ <div id="player"><button id="edit" data-cmd="edit">${icon("arrow-left")}Setup</button>${btn("cinema", "clapperboard", "Cinematic camera (C)")}${btn("focus", "crosshair", "Follow a fighter (F)")}${btn("again", "skip-back", "Restart replay")}${btn("play", playing ? "pause" : "play", "Play or pause")}<time id="now"></time><input aria-label="Battle timeline" type="range" min="0" max="${replay!.duration}" step=".001" value="0"><time>${clock(replay!.duration)}</time><select title="Playback speed" aria-label="Playback speed">${[0.1, 0.25, 0.5, 1, 1.5, 2, 4, 8].map((v) => `<option value="${v}" ${v === speed ? "selected" : ""}>${v}×</option>`).join("")}</select></div>`;
 }
 function paint() {
   $("#ui").innerHTML =
-    `<div class="logo">WAR</div><div id="tools">${btn("home", "rotate-ccw", "Reset camera (R)")}${btn("sound", soundOn() ? "volume-2" : "volume-x", "Toggle sound")}${btn("help", "circle-help", "How to play")}${document.fullscreenEnabled ? btn("full", document.fullscreenElement ? "minimize" : "maximize", "Toggle fullscreen") : ""}</div>` +
+    `<div class="logo">WAR</div><div id="tools">${btn("home", "rotate-ccw", "Reset camera (R)")}${btn("music", "music", "Toggle music")}${btn("sound", soundOn() ? "volume-2" : "volume-x", "Toggle sound")}${btn("help", "circle-help", "How to play")}${document.fullscreenEnabled ? btn("full", document.fullscreenElement ? "minimize" : "maximize", "Toggle fullscreen") : ""}</div>` +
     (replay ? playback() : setup());
-  refresh();
+  audioButtons();
   if (!replay) validate();
 }
 function validate() {
@@ -190,6 +202,19 @@ function library() {
       )}</div><footer><span id="capacity">${sum(armies[side])} / ${cap} units</span><button class="gold" data-cmd="close">Done</button></footer>`,
   );
 }
+function audioButtons() {
+  const b = $("[data-cmd=music]");
+  b.setAttribute("aria-pressed", String(musicOn()));
+  b.title = musicOn() ? "Turn off music" : "Turn on music";
+  b.setAttribute("aria-label", b.title);
+  $("[data-cmd=sound]").innerHTML = icon(soundOn() ? "volume-2" : "volume-x");
+  refresh();
+}
+function toggleCamera() {
+  if (!replay) return;
+  view.cinema(view.cinematic() ? undefined : replay);
+  localStorage.setItem("war-cinema", view.cinematic() ? "on" : "off");
+}
 function play(v: boolean) {
   playing = v;
   if (time >= replay!.duration && playing) time = 0;
@@ -218,6 +243,8 @@ function start() {
       return;
     }
     replay = e.data;
+    if (view.auto() && localStorage.getItem("war-cinema") !== "off")
+      view.cinema(replay);
     playing = true;
     time = 0;
     speed = 1;
@@ -254,6 +281,13 @@ document.addEventListener("click", (e) => {
   unlock();
   if (cmd !== "sound") sfx(-2);
   switch (cmd) {
+    case "music":
+      toggleMusic();
+      audioButtons();
+      break;
+    case "cinema":
+      toggleCamera();
+      break;
     case "focus":
       view.focus();
       break;
@@ -262,10 +296,7 @@ document.addEventListener("click", (e) => {
       break;
     case "sound":
       toggle();
-      $("[data-cmd=sound]").innerHTML = icon(
-        soundOn() ? "volume-2" : "volume-x",
-      );
-      refresh();
+      audioButtons();
       break;
     case "full":
       if (document.fullscreenElement) void document.exitFullscreen();
@@ -275,7 +306,7 @@ document.addEventListener("click", (e) => {
       if (replay) play(false);
       show(
         "How to play",
-        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix 17 types, or roll the dice for a surprise army. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Drag to orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Setup takes you back to your armies.</p><p>Contains stylized blood and dismemberment.</p></div>`,
+        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix 17 types, or roll the dice for a surprise army. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
       );
       break;
     case "close":
@@ -436,6 +467,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key.toLowerCase() === "f") view.focus();
   if (e.key.toLowerCase() === "r") view.home();
   if (!replay) return;
+  if (e.key.toLowerCase() === "c") toggleCamera();
   if (e.code === "Space") {
     e.preventDefault();
     play(!playing);
@@ -453,15 +485,19 @@ function tick(now: number) {
   const delta = Math.min(0.18, (now - previous) / 1000);
   previous = now;
   idle += delta;
+  const before = time;
   if (replay && playing) {
-    const before = time;
     time = Math.min(replay.duration, time + delta * speed);
-    const impact = replay.hits.find((h) => h.time > before && h.time <= time);
-    if (impact) sfx(units[impact.from].kind);
+
     if (time === replay.duration) play(false);
   }
   const total = view.render(replay ? time : idle, replay, delta);
+  mix(replay, units, before, time, speed, view.camera, playing);
   if (replay) {
+    $("[data-cmd=cinema]").setAttribute(
+      "aria-pressed",
+      String(view.cinematic()),
+    );
     const tracked = view.tracked(),
       badge = $("#tracked");
     badge.hidden = tracked < 0 || time >= replay.duration;

@@ -1,62 +1,263 @@
-// Short synthesised effects. No network requests, samples or music.
+import type { PerspectiveCamera } from "three";
+import type { Fighter, Replay } from "./battle";
+import { score, melee, type Strike } from "./motion";
+
+const names = [
+  "blast",
+  "bow",
+  "steel",
+  "cut",
+  "shot",
+  "flame",
+  "thud",
+  "rubble",
+  "beast",
+  "mass",
+  "hooves",
+  "growl",
+] as const;
+type Sample = (typeof names)[number];
+const buffers = new Map<Sample, AudioBuffer>();
+const active = new Set<AudioBufferSourceNode>();
+const latest = new Map<Sample, number>();
 let ctx: AudioContext | undefined,
-  noise: AudioBuffer,
-  enabled = true;
-export function soundOn() {
-  return enabled;
+  master: GainNode,
+  music: GainNode,
+  room: ConvolverNode,
+  track: HTMLAudioElement;
+let enabled = localStorage.getItem("war-audio") !== "off",
+  songs = localStorage.getItem("war-music") !== "off",
+  live = false;
+export const soundOn = () => enabled;
+export const musicOn = () => songs;
+
+function sync() {
+  if (!ctx) return;
+  master.gain.setTargetAtTime(enabled ? 0.84 : 0, ctx.currentTime, 0.018);
+  if (enabled && songs && !document.hidden) {
+    if (track.paused) void track.play().catch(() => {});
+  } else track.pause();
 }
 export function toggle() {
   enabled = !enabled;
-  if (!enabled) ctx?.suspend();
-  else unlock();
+  localStorage.setItem("war-audio", enabled ? "on" : "off");
+  if (enabled) unlock();
+  else {
+    clearVoices();
+    sync();
+  }
 }
+export function toggleMusic() {
+  songs = !songs;
+  localStorage.setItem("war-music", songs ? "on" : "off");
+  if (songs && !enabled) toggle();
+  else sync();
+}
+function clearVoices() {
+  for (const voice of active) voice.stop();
+  active.clear();
+  latest.clear();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) clearVoices();
+  sync();
+});
 export function unlock() {
   if (!enabled || !window.AudioContext) return;
   if (!ctx) {
-    ctx = new AudioContext();
-    noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-    const data = noise.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    const ac = (ctx = new AudioContext());
+    const limiter = ac.createDynamicsCompressor();
+    limiter.threshold.value = -13;
+    limiter.knee.value = 12;
+    limiter.attack.value = 0.004;
+    limiter.ratio.value = 6;
+    limiter.release.value = 0.19;
+    master = ac.createGain();
+    master.connect(limiter).connect(ac.destination);
+    music = ac.createGain();
+    music.gain.value = 0.31;
+    music.connect(master);
+    track = new Audio("/sfx/afterburn.mp3");
+    track.loop = true;
+    ac.createMediaElementSource(track).connect(music);
+    room = ac.createConvolver();
+    const impulse = ac.createBuffer(
+      2,
+      Math.floor(ac.sampleRate * 0.85),
+      ac.sampleRate,
+    );
+    for (let i = 0; i < 2; i++) {
+      const d = impulse.getChannelData(i);
+      for (let j = 0; j < d.length; j++)
+        d[j] = (Math.random() * 2 - 1) * Math.pow(1 - j / d.length, 4);
+    }
+    room.buffer = impulse;
+    const wet = ac.createGain();
+    wet.gain.value = 0.16;
+    room.connect(wet).connect(master);
+    for (const name of names)
+      void fetch("/sfx/" + name + ".mp3")
+        .then((r) => r.arrayBuffer())
+        .then((data) => ac.decodeAudioData(data))
+        .then((buf) => buffers.set(name, buf))
+        .catch(() => {});
   }
   if (ctx.state === "suspended") void ctx.resume();
+  sync();
+}
+function voice(
+  name: Sample,
+  level: number,
+  rate = 1,
+  pan = 0,
+  delay = 0,
+  length = 10,
+) {
+  const ac = ctx,
+    buf = buffers.get(name);
+  if (!ac || !buf || !enabled || document.hidden || active.size >= 36) return;
+  const t = ac.currentTime + delay,
+    gate =
+      name === "mass" || name === "beast"
+        ? 1.8
+        : name === "flame" || name === "growl"
+          ? 0.75
+          : name === "hooves"
+            ? 0.95
+            : name === "steel"
+              ? 0.126
+              : name === "thud"
+                ? 0.097
+                : name === "cut"
+                  ? 0.115
+                  : 0.054;
+  if (t - (latest.get(name) ?? -10) < gate) return;
+  latest.set(name, t);
+  const node = ac.createBufferSource(),
+    stereo = ac.createStereoPanner(),
+    gain = ac.createGain();
+  node.buffer = buf;
+  node.playbackRate.value = rate;
+  stereo.pan.value = pan;
+  gain.gain.value = level;
+  node.connect(gain).connect(stereo).connect(master);
+  if (name !== "mass") stereo.connect(room);
+  active.add(node);
+  node.onended = () => active.delete(node);
+  node.start(t);
+  if (length < buf.duration / rate) {
+    gain.gain.setValueAtTime(level, t + length * 0.71);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    node.stop(t + length);
+  }
 }
 export function sfx(k: number) {
-  if (!enabled || !ctx) return;
-  const t = ctx.currentTime,
-    heavy = [5, 11, 10, 4, -1].includes(k),
-    click = k === -2;
-  const len = click ? 0.066 : heavy ? 0.71 : 0.14 + Math.random() * 0.09;
-  const env = ctx.createGain();
-  env.gain.setValueAtTime(click ? 0.065 : heavy ? 0.136 : 0.034, t);
-  env.gain.exponentialRampToValueAtTime(0.0001, t + len);
-  env.connect(ctx.destination);
-  const tone = ctx.createOscillator();
-  tone.frequency.setValueAtTime(
-    click
-      ? 451
-      : heavy
-        ? 113
-        : [6, 7, 12].includes(k)
-          ? 175
-          : k === 2
-            ? 649
-            : 965 + Math.random() * 402,
-    t,
+  if (k === -1) {
+    voice("mass", 0.186);
+    voice("blast", 0.31, 0.84);
+  } else voice("thud", 0.081, 1.79, 0, 0, 0.074);
+}
+function playCue(
+  a: Strike,
+  camera: PerspectiveCamera,
+  speed: number,
+  windup: boolean,
+  units: Fighter[],
+) {
+  const { kind: k, hit, guarded, fatal, variant } = a;
+  const dx = (windup ? hit.x : a.x) - camera.position.x,
+    dz = (windup ? hit.z : a.z) - camera.position.z;
+  const distance = Math.hypot(dx, dz, camera.position.y - a.y);
+  const m = camera.matrixWorld.elements;
+  const pan = Math.max(
+    -0.94,
+    Math.min(0.94, (2.27 * (m[0] * dx + m[2] * dz)) / Math.max(1, distance)),
   );
-  tone.frequency.exponentialRampToValueAtTime(
-    click ? 232 : heavy ? 29 : 84,
-    t + len * 0.71,
-  );
-  tone.connect(env);
-  tone.start();
-  tone.stop(t + len);
-  const source = ctx.createBufferSource(),
-    filter = ctx.createBiquadFilter();
-  source.buffer = noise;
-  filter.type = "lowpass";
-  filter.frequency.value = heavy ? 878 : 4274;
-  source.connect(filter);
-  filter.connect(env);
-  source.start();
-  source.stop(t + len);
+  const volume = 0.84 / (1 + distance * 0.029),
+    pitch =
+      (0.865 + 0.075 * variant + (hit.to % 5) * 0.033) *
+      Math.min(1.11, speed ** 0.25);
+  function play(name: Sample, lvl: number, p = 1, delay = 0, length = 10) {
+    voice(name, lvl * volume, pitch * p, pan, delay, length);
+  }
+  if (windup) {
+    if (k === 10) {
+      play("beast", 0.52, 0.95, 0, 1.36);
+      play("flame", 0.74, 1.1, 0, 1.25);
+    } else if (k === 2) play("bow", 0.41);
+    else if (k === 5) play("blast", 0.91, 0.87);
+    else if (k === 11) {
+      play("rubble", 0.54);
+      play("cut", 0.43, 0.7);
+    } else if (k === 6 || k === 7 || k === 12) {
+      play("shot", 0.72, k === 12 ? 0.76 : k === 7 ? 0.87 : 1.08);
+      if (k === 6) play("shot", 0.39, 1.15, 0.081);
+      if (k !== 6) play("blast", 0.24, 1.36);
+    } else {
+      if (k === 9 || k === 8 || k === 4)
+        play("growl", 0.53, k === 9 ? 1.2 : 0.72);
+      play(
+        "cut",
+        k === 4 ? 0.48 : 0.27,
+        k === 4 ? 0.58 : k === 14 ? 1.29 : 0.94,
+      );
+    }
+  } else {
+    if ((k === 5 || k === 11 || k === 4 || k === 16 || k === 10) && a.primary) {
+      play("rubble", 0.6, k === 11 ? 0.72 : 1.21);
+      play("blast", k === 4 ? 0.36 : 0.76, k === 5 ? 0.82 : 1.08);
+      if (ctx) {
+        const t = ctx.currentTime;
+        music.gain.cancelScheduledValues(t);
+        music.gain.setTargetAtTime(0.185, t, 0.04);
+        music.gain.setTargetAtTime(0.36, t + 0.174, 0.19);
+      }
+    }
+    if (
+      guarded ||
+      [5, 0, 15, 1, 3].includes(units[hit.to].kind) ||
+      ([13, 0, 15].includes(k) && !fatal)
+    )
+      play(
+        "steel",
+        guarded ? 0.38 : 0.215,
+        guarded ? 1.17 : variant === 1 ? 0.74 : 0.93,
+      );
+    play("thud", fatal ? 0.54 : 0.28, fatal ? 0.65 : 0.88);
+  }
+}
+// Only dispatch sounds for the small interval actually played this frame.
+// A seek doesn't constitute playback, even when going forwards.
+export function mix(
+  replay: Replay | undefined,
+  units: Fighter[],
+  before: number,
+  time: number,
+  speed: number,
+  camera: PerspectiveCamera,
+  playing: boolean,
+) {
+  if (!ctx || !enabled) return;
+  if (live !== playing) {
+    live = playing;
+    if (!live) clearVoices();
+    music.gain.cancelScheduledValues(ctx.currentTime);
+    music.gain.setTargetAtTime(live ? 0.36 : 0.31, ctx.currentTime, 0.26);
+  }
+  if (!playing || !replay || time <= before || document.hidden) return;
+  if (
+    before < 0.6 &&
+    time >= 0.6 &&
+    units.some((u) => u.kind === 3 || u.kind === 16)
+  )
+    voice("hooves", 0.24, 0.98);
+  if (before < 1 && time >= 1 && units.length > 12) voice("mass", 0.175, 0.96);
+  for (const a of score(replay, units).events) {
+    if (a.start > time + 1) break;
+    const strike = melee(a.kind) ? a.release - 0.118 : a.release;
+    if (a.primary && before < strike && strike <= time)
+      playCue(a, camera, speed, true, units);
+    if (a.landed && before < a.contact && a.contact <= time)
+      playCue(a, camera, speed, false, units);
+  }
 }

@@ -81,7 +81,11 @@ export function rig(
   }
   attribute vec4 movement;
   attribute vec4 action;
+  attribute vec4 gesture;
+  attribute vec4 grip;
+  attribute vec4 palm;
   attribute float boneId;
+  varying vec3 surfacePoint;
   varying float tint;
   varying float damage;
   mat2 turn(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
@@ -93,53 +97,100 @@ export function rig(
   const int kind=${k};
   float walk=movement.x, run=movement.y, swing=movement.z, idle=movement.w;
   float age=action.x, seed=action.y, recoil=action.z;
+  float mid=kind==4?.043:kind==1?-.039:kind==0?.012:0.;
   float side=sign(v.x);
+  if(kind==0||kind==1||kind==2||kind==4||kind==6||kind==7||kind==12||kind==13||kind==14||kind==15){
+   float gap=mix(.018,.1,smoothstep(.1,.36,v.y));
+   side=2.*smoothstep(mid-gap,mid+gap,v.x)-1.;
+  }
   float stride=sin(walk)*run;
-  float hip=.489;
+  float wind=gesture.x,finish=gesture.y,hand=gesture.z,defend=max(0.,gesture.w);
+  float twist=(wind-.51*swing-finish)*hand;
+  float load=swing-wind*.44;
+  vec3 restPose=position/${h};
+  surfacePoint=position;
+  float hip=.419;
   float arm=smoothstep(.072,.128,abs(v.x))*smoothstep(.31,.51,v.y)*(1.-smoothstep(.754,.88,v.y));
-  float lower=1.-smoothstep(.37,.525,v.y);
+  float lower=1.-smoothstep(.29,.458,v.y);
   tint=0.;
   damage=action.w;
   if(kind==5){
-    v.z-=recoil*.12*smoothstep(.49,.65,v.y);
+    v.z-=recoil*.136*smoothstep(.49,.65,v.y);
+    v.y+=.016*run*sin(walk*3.)+.008*wind*smoothstep(.58,.8,v.y);
     tint=smoothstep(.36,.39,v.y)*(1.-smoothstep(.46,.49,v.y));
   }else if(kind==11){
     float lever=smoothstep(.45,.62,v.y)*(1.-smoothstep(.02,.094,abs(v.x)));
-    v.yz=vec2(.61,-.147)+turn(-1.43*swing*lever)*(v.yz-vec2(.61,-.147));
+    v.yz=vec2(.61,-.147)+turn((.21*wind-1.28*swing-.22*finish)*lever)*(v.yz-vec2(.61,-.147));
   }else if(kind==10){
     float wing=smoothstep(.081,.23,abs(v.x))*smoothstep(.26,.55,v.y);
-    v.xy=vec2(side*.09,.583)+turn(side*wing*(idle*.53-.28))*(v.xy-vec2(side*.09,.583));
-    v.x+=idle*.098*smoothstep(.26,.67,-v.z);
+    v.xy=vec2(side*.09,.583)+turn(side*wing*(idle*.48-.34+.33*wind-.18*swing))*(v.xy-vec2(side*.09,.583));
+    v.x+=(idle*.111+twist*.167)*smoothstep(.26,.67,-v.z);
+    v.y+=smoothstep(.12,.44,v.z)*(.056*wind-.127*swing);
+    v.z+=swing*.066*smoothstep(.09,.4,v.z);
     tint=.21+.32*wing;
   }else if(kind==3||kind==9||kind==17){
     float limb=1.-smoothstep(.27,.47,v.y);
     if(kind==3&&v.x<-.06)limb*=1.-smoothstep(.08,.18,v.z);
-    v.yz=vec2(.36,0.)+turn(side*sign(v.z)*stride*limb*.49)*(v.yz-vec2(.36,0.));
+    v.yz=vec2(.36,0.)+turn((sin(walk+side*.81)*run*.51*sign(v.z)-swing*(kind==9?.78:.27)*sign(v.z))*limb)*(v.yz-vec2(.36,0.));
     v.y+=run*limb*abs(sin(walk))*.044;
-    if(kind==3)v.z+=swing*.11*smoothstep(.59,.94,v.y);
+    if(kind==3){
+     float lance=1.-smoothstep(-.081,-.046,v.x);
+     vec3 shaft=restPose;
+     shaft.yz=vec2(.679,.051)+turn(.21+.64*wind+1.077*swing)*(shaft.yz-vec2(.679,.051));
+     v=mix(v,shaft,lance*smoothstep(.42,.5,restPose.y));
+     v.z+=swing*.083*smoothstep(.59,.94,v.y);
+    }
+    if(kind==9){
+     v.y+=smoothstep(.19,.55,v.z)*(.088*wind-.073*swing);
+     v.x+=smoothstep(.52,.96,-v.z)*idle*.17;
+    }
   }else if(kind==8){
-    float fist=smoothstep(.125,.26,abs(v.x))*(1.-smoothstep(.55,.91,v.y));
-    v.yz=vec2(.686,.17)+turn((-swing*1.18+side*stride*.33)*fist)*(v.yz-vec2(.686,.17));
+    float fist=smoothstep(.119,.239,abs(v.x))*(1.-smoothstep(.49,.77,v.y));
+    float leading=grip.w>1.5?1.:step(0.,hand*side);
+    float punch=grip.w>1.5?(-1.58*wind-.64*swing):(.48*wind-1.09*swing);
+    v.yz=vec2(.686,.17)+turn((punch*leading+side*stride*.36-.28*(1.-leading)*wind)*fist)*(v.yz-vec2(.686,.17));
+    v.xz=turn(.32*twist*smoothstep(.24,.75,v.y))*v.xz;
+    tint=.6*(1.-smoothstep(.04,.062,abs(restPose.y-.5)))*smoothstep(.21,.26,abs(restPose.x));
   }else if(kind!=16){
     float knee=max(0.,cos(walk)*side)*run;
     v.yz=vec2(.235,0.)+turn(.72*knee*(1.-smoothstep(.15,.26,v.y)))*(v.yz-vec2(.235,0.));
     v.yz=vec2(hip,0.)+turn(-side*stride*lower*.56)*(v.yz-vec2(hip,0.));
     v.y+=lower*run*.03*abs(sin(walk));
+    float plant=side*(.057+.061*load)*lower*(1.-run);
+    v.z+=plant;
+    v.x+=side*.021*lower*(1.-run);
     float bend=side*stride*.26;
-    if(kind==6||kind==7||kind==12){
-     float forearm=1.-smoothstep(.578,.697,v.y);
-     v.yz=vec2(.63,0.)+turn(-1.38*arm*forearm)*(v.yz-vec2(.63,0.));
-     v.x-=side*arm*forearm*.086;
-     bend=-.29-recoil*.17;
-    }else if(kind==2){
-     bend=-.34-swing*.76;v.z+=swing*.12*arm;
-    }else if(kind==15||kind==1){
-     bend=-.12;v.z+=arm*swing*.165;
-    }else{
-     bend=kind==4?0.:bend-(side<0.?(.44+swing*1.2):.12);
+
+    bool ranged=kind==6||kind==7||kind==12;
+    if(kind==15||kind==1||kind==0){
+     float shield=smoothstep(.071,.159,restPose.x)*smoothstep(.29,.413,restPose.y);
+     v.z+=shield*(.024*swing+.052*defend);
+     v.y+=shield*.063*defend;
     }
-    v.yz=vec2(.774,.01)+turn(arm*bend)*(v.yz-vec2(.774,.01));
-    v.xz=turn(smoothstep(.38,.72,v.y)*(.076*stride+swing*(kind==13?1.1:.185)))*v.xz;
+    if(kind==13&&restPose.y>.882&&restPose.z>.119)v.z-=.063;
+    float torsoAngle=.049*stride+(kind==13?.38:kind==14?.32:kind==0?.174:.057)*twist;
+    v.xz=turn(smoothstep(.38,.72,restPose.y)*torsoAngle)*v.xz;
+    if(palm.w>0.){
+      vec3 handPoint=grip.xyz/${h};
+      if(ranged){
+        handPoint+=side>0.?vec3(.013,-.039,.111):vec3(0.,-.036,-.064);
+      }
+      if(kind==2&&side>0.)handPoint+=vec3(.043,.011,-.143-.146*wind);
+      vec3 shoulder=vec3(side*.129,.742,-.017);
+      vec3 wrist0=palm.xyz;
+      vec3 elbow0=mix(shoulder,wrist0,.51)+vec3(side*.015,0.,-.045);
+      vec3 reach=handPoint-shoulder;
+      vec3 pole=vec3(side*.68,-.81,-.28);
+      vec3 axis=normalize(reach);
+      vec3 elbow=shoulder+reach*.5+normalize(pole-axis*dot(axis,pole))*sqrt(max(.0006,.033-dot(reach,reach)*.25));
+      float forearm=1.-smoothstep(elbow0.y-.046,elbow0.y+.041,restPose.y);
+      vec3 bicep=shoulder+alignBone(restPose-shoulder,elbow0-shoulder,elbow-shoulder);
+      vec3 sleeve=handPoint+alignBone(restPose-wrist0,wrist0-elbow0,handPoint-elbow);
+      v=mix(v,mix(bicep,sleeve,forearm),palm.w);
+    }else if(kind==14||kind==13){
+      v.yz=vec2(.74,0.)+turn((.26*stride+.23*swing)*arm*max(0.,side))*(v.yz-vec2(.74,0.));
+    }
+    v.y-=smoothstep(.25,.73,v.y)*max(0.,-gesture.w)*.024;
     v.y+=idle*.005*smoothstep(.5,.81,v.y);
     tint=.69*arm*(1.-smoothstep(.053,.079,abs(v.y-.697)));
   }
@@ -148,19 +199,21 @@ export function rig(
     vec3 rest=position/${h};
     // The sculpted club shares a shoulder with the torso. Rotate both as
     // one piece, blending only through the waist, away from the handle.
-    float grip=1.-smoothstep(-.235,-.157,rest.x);
-    float torso=max(grip,smoothstep(.41,.66,rest.y));
+    float handle=smoothstep(.118,.205,-rest.x)*smoothstep(.004,.101,rest.z)*smoothstep(.21,.264,rest.y);
+    float torso=max(handle,smoothstep(.36,.513,rest.y));
     vec3 upper=rest;
-    upper.yz=vec2(.635,.02)+turn(-.13+.59*swing)*(rest.yz-vec2(.635,.02));
-    upper.xz=turn(.15*stride+.51*swing)*upper.xz;
-    upper.y+=.005*idle;
+    upper.yz=vec2(.447,-.019)+turn(-.251*wind+.685*swing+.083*finish)*(rest.yz-vec2(.447,-.019));
+    upper.xz=turn(.084*stride+.61*twist-.217*swing)*upper.xz;
+    upper.y+=.005*idle-.078*finish;
+    upper.z+=.145*swing;
+    upper.y-=.075*swing;
     v=mix(v,upper,torso);
   }else if(kind==15){
     vec3 spear=position/${h};
-    float grip=1.-smoothstep(-.183,-.122,spear.x);
-    spear.yz=vec2(.557,0.)+turn(.36+1.087*swing)*(spear.yz-vec2(.557,0.));
-    spear.z+=swing*.208;
-    v=mix(v,spear,grip);
+    float gripMask=1.-smoothstep(-.179,-.106,spear.x);
+    spear.yz=vec2(.557,0.)+turn(.39+.346*wind+1.17*swing)*(spear.yz-vec2(.557,0.));
+    spear.z+=swing*.21-wind*.099;
+    v=mix(v,spear,gripMask);
   }
   if(age>0.&&seed<0.){
     vec3 rest=position/${h};
@@ -210,20 +263,44 @@ export function rig(
       );
     if (material instanceof T.MeshStandardMaterial) {
       shader.fragmentShader =
-        "varying float tint; varying float damage;\n" +
-        shader.fragmentShader.replace(
-          "#include <map_fragment>",
-          `
+        "varying vec3 surfacePoint;varying float tint; varying float damage;\n" +
+        shader.fragmentShader
+          .replace(
+            "#include <map_fragment>",
+            `
    #include <map_fragment>
    vec3 base=diffuseColor.rgb;
    float lum=dot(base,vec3(.299,.587,.114));
    vec3 team=${s ? "vec3(1.,.039,.019)" : "vec3(.021,.205,1.)"};
    float sat=max(max(base.r,base.g),base.b)-min(min(base.r,base.g),base.b);
-   float mask=${[0, 1, 3, 13, 15, 16].includes(k) ? "smoothstep(.17,.42,sat)" : k === 2 ? "smoothstep(.0,.045,base.g-base.r)" : "0."};
+   float mask=${k === 13 ? "smoothstep(.023,.11,base.r-base.g)*.91" : [0, 1, 3, 15, 16].includes(k) ? "smoothstep(.17,.42,sat)" : k === 2 ? "smoothstep(.0,.045,base.g-base.r)" : "0."};
    diffuseColor.rgb=mix(base,team*(lum*1.89+.052),clamp(mask+tint,0.,1.));
-   diffuseColor.rgb*=1.-.34*damage;
+   vec3 cell=fract(floor(surfacePoint*251.)*.1031);
+   cell+=dot(cell,cell.yzx+33.33);
+   float grain=fract((cell.x+cell.y)*cell.z);
+   float micro=1.-smoothstep(.002,.011,length(fwidth(surfacePoint)));
+   float nap=sin(surfacePoint.y*1460.)*sin((surfacePoint.x+surfacePoint.z)*827.);
+   diffuseColor.rgb*=1.+micro*(.19*(grain-.5)+.083*nap);
+   float dust=(1.-smoothstep(.01,.33,surfacePoint.y))*(.055+.104*grain);
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.22,.149,.093),dust);
+   diffuseColor.rgb*=1.-.48*damage;
    `,
-        );
+          )
+          .replace(
+            "#include <roughnessmap_fragment>",
+            `
+          #include <roughnessmap_fragment>
+          roughnessFactor=clamp(roughnessFactor*(.88+.15*damage)+micro*(grain-.5)*.132,.21,1.);
+        `,
+          )
+          .replace(
+            "#include <normal_fragment_maps>",
+            `
+          #include <normal_fragment_maps>
+          vec3 face=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
+          normal=normalize(mix(normal,face,.23));
+        `,
+          );
     }
   };
 }

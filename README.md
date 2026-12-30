@@ -17,9 +17,14 @@ A two-army 3D battle simulator for the browser. Send a Spartan phalanx against W
 | Zoom | Wheel or pinch |
 | Follow a fighter | Double click the unit |
 | Follow a random living fighter | F or the crosshair |
+| Cinematic camera | C or the clapperboard. Drag, zoom or use WASD to take control. |
+| Music | Music note in the upper right |
+| Mute all audio | Speaker in the upper right |
 | Reset camera | R or the circular arrow |
 | Pause or resume | Space |
 | Jump one second | Left or right arrow |
+
+The cinematic camera starts automatically unless you switch it off or request reduced motion on your device. The soundtrack starts after interaction and plays independently of replay speed. Pausing and seeking silence the fight effects.
 
 Contains stylized blood, dismemberment and explosions. Requires a modern WebGL 2 browser. Runs locally in the browser with no account, database or API key.
 
@@ -41,7 +46,11 @@ Deploy the generated `dist` directory as a static site. Vercel can import the re
 - `src/battle.ts` advances targeting, movement, pair separation, weapon cooldowns, projectile travel and damage at 15 fixed simulation ticks per second. A worker computes the full timeline before playback. Elimination wins, simultaneous elimination or reaching the three-minute limit with both sides alive is a draw.
 - `src/physics.ts` computes constrained infantry falls with gravity, joint separation and ground friction at 30 Hz. Replays interpolate saved positions. Vehicles and creatures use procedural death animations.
 - `src/actors.ts` and `src/rig.ts` batch models by team and type, then animate them with vertex weights and per-instance attributes. Animation and effects run on replay time so you can inspect a paused impact from another angle.
-- `src/terrain.ts` and `src/view.ts` manage the three environments and cameras. Maps share combat rules. Terrain around the arena is decorative.
+- `src/motion.ts` uses resolved simulation ticks to time attacks, reactions, weapon poses and effects. `src/weights.ts` finds the hands in the model topology. The vertex shader solves elbow positions for the moving grips.
+- `src/effects.ts` samples projectile flights, flames, sparks and debris. `src/ribbons.ts` reconstructs the blade path at twelve points from the same transforms as the weapon.
+- `src/terrain.ts` and `src/surface.ts` layer normal maps, project rock textures and animate ground cover. Maps share combat rules. Terrain around the arena is decorative.
+- `src/film.ts` uses floating-point targets when available for depth-based occlusion, bloom, antialiasing and grading. The renderer falls back to direct rendering on other devices. `src/director.ts` frames the action using replay-time camera paths.
+- `src/audio.ts` places sounds relative to the camera, limits concurrent effects and ducks music under heavy impacts. See [asset credits](ASSETS.md) for audio provenance.
 - `src/main.ts` controls setup, playback, keyboard shortcuts and results.
 
 Units use a meter-based scale. Human height is around 1.8 m, with allowances for headgear and stance. The tank is approximately six meters long. Fantasy creatures use authored sizes. Costumes, weapons and tactics are game approximations. Collision uses ground footprints, including for low-flying units. Ranged attacks resolve against the chosen target after a travel delay. This is a sandbox with stylized physics and procedurally animated models.

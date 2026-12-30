@@ -41,7 +41,14 @@ Mint distributes the following original GLBs under [CC0 1.0](https://creativecom
 - [plains_sunset](https://polyhaven.com/a/plains_sunset)
 - [snowy_hillside](https://polyhaven.com/a/snowy_hillside)
 - [rainforest_trail](https://polyhaven.com/a/rainforest_trail)
+- [dry_ground_rocks](https://polyhaven.com/a/dry_ground_rocks)
+- [snow_05](https://polyhaven.com/a/snow_05)
+- [forest_leaves_02](https://polyhaven.com/a/forest_leaves_02)
+- [rock_face_04](https://polyhaven.com/a/rock_face_04)
+- [rock_boulder_dry](https://polyhaven.com/a/rock_boulder_dry)
+- [rock_pitted_mossy](https://polyhaven.com/a/rock_pitted_mossy)
 
 ## Interface and sound
 
-Icons come from Lucide. Anton, Barlow and Barlow Condensed are bundled through Fontsource. See [license notices](public/licenses). Sound effects are synthesized in the browser using Web Audio.
+Icons come from Lucide. Anton, Barlow and Barlow Condensed are bundled through Fontsource. See [license notices](public/licenses).
+The 12 processed sound effects in `public/sfx` were generated for War with OpenAI Sound. “Afterburn Horizon” (`afterburn.mp3`) is an original instrumental generated for this project with Suno. The game trims and encodes these assets for playback and uses Web Audio to mix them. The MIT license covers the code. It does not grant a separate license to redistribute the audio assets.

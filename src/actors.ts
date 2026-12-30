@@ -1,5 +1,13 @@
 import * as T from "three";
 import { model, equipment, colors } from "./models";
+import {
+  actionAt,
+  reactionAt,
+  movement,
+  weaponPose,
+  score,
+  ease,
+} from "./motion";
 import { physicsHz } from "./physics";
 import { rig, seams } from "./rig";
 import { type Fighter, type Replay, hz, stride, types } from "./battle.ts";
@@ -7,6 +15,187 @@ const base = new T.Object3D(),
   pivot = new T.Object3D(),
   matrix = new T.Matrix4();
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
+export function stance(
+  base: T.Object3D,
+  u: Fighter,
+  i: number,
+  time: number,
+  replay: Replay | undefined,
+  sheet: ReturnType<typeof score> | null,
+) {
+  const { kind: k, side } = u;
+  const index = Math.floor(time * hz),
+    alpha = time * hz - index;
+  const frame = replay?.frames[index],
+    next = replay?.frames[index + 1] || frame;
+  const read = (j: number, fallback: number) => {
+    const key = i * stride + j;
+    return frame && next
+      ? frame[key] + (next[key] - frame[key]) * alpha
+      : fallback;
+  };
+  const x = read(0, u.x),
+    z = read(1, u.z);
+  const yaw = read(2, side ? -Math.PI / 2 : Math.PI / 2);
+  const death = Math.max(0, time - (replay?.deaths[i] ?? Infinity));
+  const dead = time >= (replay?.deaths[i] ?? Infinity);
+
+  const active = sheet ? actionAt(sheet, i, time) : undefined;
+  const incoming = sheet ? reactionAt(sheet, i, time) : undefined;
+  const m = movement(active, time),
+    { strike: attack, wind, follow, variant, recoil } = m;
+  const facing = variant === 1 ? -1 : 1;
+  const elapsed = incoming ? time - incoming.contact : 10;
+  const guard = incoming?.guarded ?? false;
+  const reaction =
+    ease(0, 0.052, elapsed) * (1 - ease(0.054, 0.36, elapsed)) * (dead ? 0 : 1);
+  const hit = reaction * (incoming?.strength || 0) * (guard ? 0.49 : 1);
+  const sideHit = incoming
+    ? incoming.dx * Math.cos(yaw) - incoming.dz * Math.sin(yaw)
+    : 0;
+  const grip = weaponPose(k, m);
+  const walk = read(3, 0) * (k === 3 || k === 16 ? 2.91 : 4.35) + i;
+  const moving =
+    frame && next
+      ? clamp((next[i * stride + 3] - frame[i * stride + 3]) * 22)
+      : 0;
+  const phase = i * 2.39 + time * (2.3 + (i % 7) * 0.09);
+  const idle = Math.sin(phase * (k === 10 ? 2.46 : 1));
+  const ragdoll = replay?.ragdolls[i];
+  const machine = [5, 11, 16].includes(k),
+    dragon = k === 10;
+  const collapse = clamp(death * 1.93),
+    lift = dead ? Math.max(0, 3.73 * death - 4.905 * death ** 2) : 0;
+  const slash = k === 0 || k === 13 || k === 14;
+  const stridePhase = Math.sin(walk);
+  const lungeSize = [
+    0.137, 0.234, 0.047, 0.164, 0.16, 0, 0.018, 0.015, 0.156, 0.253, 0.73, 0.02,
+    0.02, 0.181, 0.19, 0.172, 0.163,
+  ][k];
+  // Preserve space for the opposing fighter as the torso leans in.
+  let extension = 1;
+  if (frame && active && types[k].range < 5) {
+    const to = active.hit.to * stride;
+    const dist = Math.hypot(frame[to] - x, frame[to + 1] - z);
+    extension = ease(0.04, 0.78, dist - types[k].r - active.targetRadius);
+  }
+  const alive = 1 - collapse;
+  const jump =
+    k === 9
+      ? 0.62 * attack
+      : k === 8 && variant === 2
+        ? 0.39 * wind
+        : k === 14 && variant === 2
+          ? 0.29 * attack
+          : k === 3
+            ? 0.124 * wind
+            : 0;
+  const jolt = machine ? 0 : Math.max(0, hit - 0.35) * 0.59;
+  const landing = active && [8, 9, 14, 3].includes(k) ? follow * 0.095 : 0;
+  const bob = machine
+    ? 0
+    : dragon
+      ? 2.85 + 0.29 * idle - 0.79 * attack + 0.46 * wind - read(8, 0) * 1.94
+      : moving * (k === 3 ? 0.094 : 0.042) * Math.abs(stridePhase) +
+        jump +
+        jolt -
+        landing -
+        (slash ? 0.051 * wind : 0);
+  const lunge =
+    (attack * lungeSize * extension -
+      wind * lungeSize * 0.84 -
+      (k === 5 ? 0.19 * recoil : 0)) *
+      alive -
+    collapse * (machine ? 0.22 : 1.09);
+  const lateral =
+    (k === 14 ? 0.36 : k === 13 ? 0.174 : k === 9 ? 0.16 : 0) *
+    facing *
+    (attack - wind * 0.71) *
+    alive;
+  const give = hit * (machine ? 0.04 : 0.281);
+  const sideFall = k === 3 || k === 9 || k === 8;
+  const tilt = collapse * (machine ? -0.16 : sideFall ? -0.06 : -1.519);
+  const lean = dragon
+    ? 0.38 * attack - 0.16 * wind
+    : k === 8
+      ? 0.122 * attack - 0.19 * wind
+      : k === 9
+        ? -0.196 * wind + 0.28 * follow
+        : k === 3
+          ? -0.151 * wind + 0.091 * attack
+          : k === 4
+            ? 0.133 * attack - 0.082 * wind
+            : machine
+              ? -0.057 * recoil
+              : 0.063 * moving +
+                (0.048 + 0.071 * extension) * attack -
+                0.071 * wind;
+  const twist =
+    (k === 13
+      ? 0.37
+      : k === 14
+        ? 0.415
+        : k === 8
+          ? 0.29
+          : k === 4
+            ? 0.29
+            : k === 0
+              ? 0.155
+              : 0.039) *
+    facing *
+    (wind - attack * 0.36 - follow);
+  const pivotHeight = machine ? 0 : dragon ? 0.62 : k === 4 ? 0.51 : 0.244;
+  base.position.set(
+    x +
+      lunge * Math.sin(yaw) +
+      lateral * Math.cos(yaw) +
+      give * (incoming?.dx || 0),
+    bob * (1 - collapse) +
+      collapse * (sideFall ? 0.302 : pivotHeight) +
+      lift * (machine ? 0.22 : 1),
+    z +
+      lunge * Math.cos(yaw) -
+      lateral * Math.sin(yaw) +
+      give * (incoming?.dz || 0),
+  );
+  base.rotation.set(
+    tilt + lean * alive - hit * 0.43,
+    yaw + twist * alive + collapse * Math.sin(i) * 0.6 + sideHit * hit * 0.35,
+    (sideFall ? (i % 2 ? 1.52 : -1.52) : Math.sin(i * 16) * 0.36) * collapse +
+      (dragon ? idle * 0.124 + wind * 0.28 * facing : 0) -
+      sideHit * hit * 0.31 +
+      (slash ? 0.096 * attack * facing : 0),
+    "YXZ",
+  );
+  if (dead && ragdoll) {
+    base.position.set(x, 0, z);
+    base.rotation.set(0, yaw, 0);
+  }
+  base.updateMatrix();
+
+  return {
+    x,
+    z,
+    dead,
+    death,
+    walk,
+    moving,
+    idle,
+    wind,
+    follow,
+    facing,
+    guard,
+    reaction,
+    variant,
+    attack,
+    grip,
+    recoil,
+    ragdoll,
+    collapse,
+    lift,
+  };
+}
+
 type Group = {
   kind: number;
   side: number;
@@ -20,14 +209,32 @@ type Group = {
 export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
   const groups = new Map<number, Group>();
   let disposed = false;
+  const occlusion = new T.InstancedMesh(
+    new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `varying vec2 st;
+      void main(){
+        st=uv*2.-1.;
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+      }`,
+      fragmentShader: `varying vec2 st;
+      void main(){float w=max(0.,1.-dot(st,st));gl_FragColor=vec4(.032,.024,.019,w*w*.49);}`,
+    }),
+    units.length,
+  );
+  occlusion.frustumCulled = false;
+  occlusion.renderOrder = -1;
+  if (!portrait) scene.add(occlusion);
   const circles = [0, 1].map((s) => {
     const m = new T.InstancedMesh(
-      new T.RingGeometry(0.86, 1, 36).rotateX(-Math.PI / 2),
+      new T.RingGeometry(0.922, 1, 36).rotateX(-Math.PI / 2),
       new T.MeshBasicMaterial({
         color: colors[s],
         transparent: true,
         depthWrite: false,
-        opacity: 0.79,
+        opacity: 0.52,
       }),
       units.length,
     );
@@ -58,7 +265,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         const geo = seams(geometry, type),
           mat = material.clone();
         if (type === 7) mat.color.set("#859bc9");
-        for (const name of ["movement", "action"])
+        for (const name of ["movement", "action", "gesture", "grip"])
           geo.setAttribute(
             name,
             new T.InstancedBufferAttribute(new Float32Array(ids.length * 4), 4),
@@ -99,11 +306,9 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
     }),
   );
   function pose(time: number, replay?: Replay) {
-    const index = Math.floor(time * hz),
-      alpha = time * hz - index;
-    const frame = replay?.frames[index],
-      next = replay?.frames[index + 1] || frame;
     const total = [0, 0];
+    const sheet = replay ? score(replay, units) : null;
+    occlusion.count = 0;
     circles.forEach((m) => (m.count = 0));
     for (const {
       kind: k,
@@ -117,45 +322,29 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
     } of groups.values()) {
       const parts = [body, horse, driver, gear];
       for (const [slot, i] of ids.entries()) {
-        const read = (j: number, fallback: number) => {
-          const key = i * stride + j;
-          return frame && next
-            ? frame[key] + (next[key] - frame[key]) * alpha
-            : fallback;
-        };
-        const u = units[i],
-          x = read(0, u.x),
-          z = read(1, u.z);
-        const yaw = read(2, side ? -Math.PI / 2 : Math.PI / 2);
-        const death = Math.max(0, time - (replay?.deaths[i] ?? Infinity));
-        const dead = time >= (replay?.deaths[i] ?? Infinity);
+        const {
+          x,
+          z,
+          dead,
+          death,
+          walk,
+          moving,
+          idle,
+          wind,
+          follow,
+          facing,
+          guard,
+          reaction,
+          variant,
+          attack,
+          grip,
+          recoil,
+          ragdoll,
+          collapse,
+          lift,
+        } = stance(base, units[i], i, time, replay, sheet);
         if (!dead) total[side]++;
         if (!body) continue;
-        const age = time - (frame?.[i * stride + 4] ?? -10);
-        const hit = clamp(
-          1 - (time - (frame?.[i * stride + 5] ?? -10)) / 0.167,
-        );
-        const attack = Math.sin(
-          Math.PI *
-            clamp(
-              age /
-                ([4, 11].includes(k)
-                  ? 1.16
-                  : k === 14
-                    ? 0.32
-                    : k === 10
-                      ? 0.85
-                      : 0.577),
-            ),
-        );
-        const walk = read(3, 0) * (k === 3 || k === 16 ? 2.91 : 4.35) + i;
-        const moving =
-          frame && next
-            ? clamp((next[i * stride + 3] - frame[i * stride + 3]) * 22)
-            : 0;
-        const phase = i * 2.39 + time * (2.3 + (i % 7) * 0.09);
-        const idle = Math.sin(phase * (k === 10 ? 2.46 : 1));
-        const ragdoll = replay?.ragdolls[i];
         if (dead && ragdoll && poses) {
           const frame = Math.min(ragdoll.length / 28 - 1, death * physicsHz);
           const offset = Math.floor(frame) * 28,
@@ -167,70 +356,25 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
               (ragdoll[next + j] - ragdoll[offset + j]) * (frame % 1);
           poses.needsUpdate = true;
         }
-        const machine = [5, 11, 16].includes(k),
-          dragon = k === 10;
-        const collapse = clamp(death * 1.93),
-          lift = dead ? Math.max(0, 3.73 * death - 4.905 * death ** 2) : 0;
-        const recoil = clamp(1 - age * 4);
-        const bob = machine
-          ? 0
-          : dragon
-            ? 2.85 + 0.29 * idle - attack * 0.53 - read(8, 0) * 2.19
-            : moving * 0.055 * Math.abs(Math.sin(walk)) +
-              (k === 9 ? attack * 0.41 : 0);
-        const lunge =
-          attack *
-            (k === 9
-              ? 0.49
-              : k === 8
-                ? 0.31
-                : k === 14
-                  ? 0.35
-                  : k === 15
-                    ? 0.28
-                    : 0) -
-          collapse * (machine ? 0.22 : 1.09);
-        const sideFall = k === 3 || k === 9 || k === 8;
-        const tilt = collapse * (machine ? -0.16 : sideFall ? -0.06 : -1.519);
-        const lean = dragon
-          ? 0.22 * attack
-          : k === 8
-            ? 0.31 * attack
-            : machine
-              ? 0
-              : 0.064 * moving + 0.121 * attack;
-        const pivotHeight = machine
-          ? 0
-          : dragon
-            ? 0.62
-            : k === 4
-              ? 0.51
-              : 0.244;
-        base.position.set(
-          x + lunge * Math.sin(yaw),
-          bob * (1 - collapse) +
-            collapse * (sideFall ? 0.302 : pivotHeight) +
-            lift * (machine ? 0.22 : 1),
-          z + lunge * Math.cos(yaw),
-        );
-        base.rotation.set(
-          tilt + lean - hit * 0.139,
-          yaw + collapse * Math.sin(i) * 0.6 + (k === 14 ? attack * 3.17 : 0),
-          (sideFall ? (i % 2 ? 1.52 : -1.52) : Math.sin(i * 16) * 0.36) *
-            collapse +
-            (dragon ? idle * 0.125 : 0),
-          "YXZ",
-        );
-        if (dead && ragdoll) {
-          base.position.set(x, 0, z);
-          base.rotation.set(0, yaw, 0);
+        if (!portrait) {
+          const radius = types[k].r;
+          pivot.position.set(x, 0.003, z);
+          pivot.rotation.set(0, base.rotation.y, 0);
+          const size = (dead ? 2 : 1.47) * radius;
+          pivot.scale.set(
+            size,
+            1,
+            size * ([3, 5, 16].includes(k) ? 1.63 : 1.1),
+          );
+          pivot.updateMatrix();
+          occlusion.setMatrixAt(occlusion.count++, pivot.matrix);
+          pivot.scale.setScalar(1);
         }
-        base.updateMatrix();
         if (!dead && !portrait) {
           const circle = circles[side];
           pivot.position.set(x, 0.021, z);
-          pivot.rotation.set(0, 0, 0);
-          pivot.scale.setScalar(types[k].r * 1.07);
+          pivot.rotation.set(0, 0, 0, "XYZ");
+          pivot.scale.setScalar(types[k].r * (k === 10 ? 0.56 : 1.03));
           pivot.updateMatrix();
           circle.setMatrixAt(circle.count++, pivot.matrix);
           pivot.scale.setScalar(1);
@@ -238,25 +382,12 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         for (const part of parts) {
           if (!part) continue;
           pivot.position.set(0, 0, 0);
-          pivot.rotation.set(0, 0, 0);
+          pivot.rotation.set(0, 0, 0, "XYZ");
           if (part === horse) pivot.position.z = 1.17;
           if (part === driver) pivot.position.set(0, 0.449, -1.223);
           if (part === gear) {
-            const rifle = [6, 7, 12].includes(k);
-            pivot.position.set(
-              rifle ? -0.094 : -0.315,
-              rifle ? 1.327 : k === 1 ? 0.991 : 1.041,
-              rifle ? 0.441 : 0.264 + attack * 0.332,
-            );
-            pivot.rotation.set(
-              rifle
-                ? 0.034 - recoil * 0.18
-                : k === 1
-                  ? 0.6 + attack * 0.72
-                  : 0.664 + attack * 1.31,
-              0,
-              rifle ? 0 : -0.218,
-            );
+            pivot.position.set(grip.x, grip.y, grip.z);
+            pivot.rotation.set(grip.pitch, grip.yaw, grip.roll, "YXZ");
             if (dead) {
               pivot.position.set(-collapse * 0.89, 0.065 + lift, 0.29);
               pivot.rotation.set(0, collapse * 4, Math.PI / 2);
@@ -268,6 +399,20 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
               part === driver ? 0 : moving,
               attack,
               idle,
+            );
+            part.geometry.attributes.gesture.setXYZW(
+              slot,
+              wind,
+              follow,
+              facing,
+              guard ? reaction : -reaction,
+            );
+            part.geometry.attributes.grip.setXYZW(
+              slot,
+              grip.x,
+              grip.y,
+              grip.z,
+              variant,
             );
             part.geometry.attributes.action.setXYZW(
               slot,
@@ -289,9 +434,12 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
           if (part !== gear) {
             part.geometry.attributes.movement.needsUpdate = true;
             part.geometry.attributes.action.needsUpdate = true;
+            part.geometry.attributes.gesture.needsUpdate = true;
+            part.geometry.attributes.grip.needsUpdate = true;
           }
         }
     }
+    occlusion.instanceMatrix.needsUpdate = true;
     circles.forEach((m) => (m.instanceMatrix.needsUpdate = true));
     return total;
   }
@@ -302,6 +450,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
       disposed = true;
       for (const g of groups.values()) g.poses?.dispose();
       for (const m of [
+        occlusion,
         ...circles,
         ...[...groups.values()].flatMap((g) => [
           g.body,

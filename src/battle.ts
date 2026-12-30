@@ -233,6 +233,8 @@ export type Hit = {
   from: number;
   to: number;
   launch: number;
+  applied?: number;
+  fatal?: boolean;
   time: number;
   x: number;
   z: number;
@@ -409,6 +411,8 @@ export function simulate(units: Fighter[], seed: number): Replay {
       const a = fighters[hit.to];
       if (a.hp <= 0) continue;
       a.hp = Math.max(0, a.hp - power);
+      hit.applied = t;
+      hit.fatal = a.hp === 0;
       a.impact = t;
       const attacker = fighters[hit.from];
       if ([4, 5, 11, 16].includes(attacker.kind) && a.stat.r < 1.4) {
