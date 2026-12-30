@@ -50,8 +50,30 @@ export function stance(
   const m = movement(active, time),
     { strike: attack, wind, follow, variant, recoil } = m;
   const facing = variant === 1 ? -1 : 1;
+  const low = [37, 43, 44, 50, 51, 56, 58, 68, 70].includes(k);
+  // Open on the charge. Grimlock alternates bites with upright slams.
+  const first = sheet?.out[i][0];
+  const alt =
+    !dead && replay && (k === 57 || k === 62 || k === 60)
+      ? k === 60
+        ? Math.max(
+            1 - ease(1.36, 1.96, time),
+            active && active.hit.attack! % 2 === 1
+              ? ease(active.start, active.release, time) *
+                  (1 - ease(active.release, active.end, time))
+              : 0,
+          )
+        : 1 -
+          ease(
+            Math.max(0.32, (first?.release ?? 1) - 0.26),
+            Math.max(0.78, first?.release ?? 1),
+            time,
+          )
+      : 0;
+  const special = spec && active ? ((active.hit.attack ?? 1) + i) % 5 : 0;
   const elapsed = incoming ? time - incoming.contact : 10;
-  const guard = incoming?.guarded ?? false;
+  const dodge = incoming?.hit.evade ?? false;
+  const guard = dodge || incoming?.guarded || !!incoming?.hit.ward;
   const reaction =
     ease(0, 0.052, elapsed) * (1 - ease(0.054, 0.36, elapsed)) * (dead ? 0 : 1);
   const hit = reaction * (incoming?.strength || 0) * (guard ? 0.49 : 1);
@@ -87,7 +109,7 @@ export function stance(
   }
   const alive = 1 - collapse;
   const flight = read(8, altitude);
-  const dive = k === 17 || k === 21 || k === 27;
+  const dive = [17, 21, 27, 41, 67, 76].includes(k);
   const jump = spec
     ? (spec.flight || spec.id === "beast" ? 0.142 * wind + 0.091 * attack : 0) +
       spec.flight * flight * (1 + 0.092 * idle) +
@@ -113,6 +135,11 @@ export function stance(
       ? 2.85 + 0.29 * idle - 0.79 * attack + 0.46 * wind - read(8, 0) * 1.94
       : moving * (k === 3 ? 0.094 : 0.042) * Math.abs(stridePhase) +
         jump +
+        (low
+          ? (0.13 + special * 0.082) * attack - 0.14 * wind
+          : k === 39 || k === 72
+            ? 0.34 * wind
+            : 0) +
         jolt -
         landing -
         (slash ? 0.051 * wind : 0);
@@ -123,7 +150,8 @@ export function stance(
       alive -
     collapse * (machine ? 0.22 : 1.09);
   const lateral =
-    (k === 32 || k === 24
+    (dodge ? reaction * (i % 2 ? 0.36 : -0.36) : 0) +
+    ([32, 24, 43, 51, 56, 58, 68, 70].includes(k)
       ? 0.31
       : k === 14
         ? 0.36
@@ -132,9 +160,9 @@ export function stance(
           : k === 9
             ? 0.16
             : 0) *
-    facing *
-    (attack - wind * 0.71) *
-    alive;
+      facing *
+      (attack - wind * 0.71) *
+      alive;
   const give = hit * (machine ? 0.04 : 0.281);
   const sideFall = k === 3 || k === 9 || k === 8;
   const tilt = collapse * (machine ? -0.16 : sideFall ? -0.06 : -1.519);
@@ -175,7 +203,8 @@ export function stance(
       lunge * Math.sin(yaw) +
       lateral * Math.cos(yaw) +
       give * (incoming?.dx || 0),
-    bob * (1 - collapse) +
+    bob * (1 - collapse) -
+      (dodge ? reaction * 0.14 : 0) +
       collapse * (sideFall ? 0.302 : pivotHeight) +
       lift * (machine ? 0.22 : 1),
     z +
@@ -184,11 +213,21 @@ export function stance(
       give * (incoming?.dz || 0),
   );
   base.rotation.set(
-    tilt + lean * alive - hit * 0.43,
-    yaw + twist * alive + collapse * Math.sin(i) * 0.6 + sideHit * hit * 0.35,
+    tilt +
+      lean * alive * (1 - alt) -
+      hit * 0.43 +
+      (low ? 0.19 * wind + 0.17 * moving : 0),
+    yaw +
+      twist * alive +
+      (low && special === 3
+        ? Math.PI * 2 * facing * ease(active!.start, active!.release, time)
+        : 0) +
+      collapse * Math.sin(i) * 0.6 +
+      sideHit * hit * 0.35,
     (sideFall ? (i % 2 ? 1.52 : -1.52) : Math.sin(i * 16) * 0.36) * collapse +
       (dragon ? idle * 0.124 + wind * 0.28 * facing : 0) -
       sideHit * hit * 0.31 +
+      (dodge ? 0.36 * reaction * facing : 0) +
       (slash ? 0.096 * attack * facing : 0),
     "YXZ",
   );
@@ -212,6 +251,8 @@ export function stance(
     facing,
     guard,
     reaction,
+    alt,
+    special,
     variant,
     attack,
     grip,
@@ -391,6 +432,8 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
           facing,
           guard,
           reaction,
+          alt,
+          special,
           variant,
           attack,
           grip,
@@ -461,7 +504,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
               slot,
               wind,
               follow,
-              facing,
+              spec ? facing * (1 + special) : facing,
               guard ? reaction : -reaction,
             );
             if (spec)
@@ -482,9 +525,15 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
               );
             part.geometry.attributes.action.setXYZW(
               slot,
-              death,
+              alt > 0 ? -alt : death,
               ragdoll ? -1 : i,
-              recoil,
+              spec
+                ? replay
+                  ? 1 -
+                    replay.frames[Math.floor(time * hz)][i * stride + 6] /
+                      spec.hp
+                  : 0
+                : recoil,
               collapse,
             );
           }

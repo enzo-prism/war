@@ -1,3 +1,4 @@
+import { matchup } from "./affinity";
 import { faction, factions, hero } from "./cast";
 import "@fontsource/anton/latin-400.css";
 import "@fontsource/barlow/latin-600.css";
@@ -137,7 +138,7 @@ function setup() {
   return `<button id="map" data-cmd="maps"><img src="/map${map}.webp" alt="">${maps[map]}${icon("chevron-down")}</button>
  <div id="panels">${panel(0)}${panel(1)}</div>
  <div class="bottom">
- <button id="showdown" data-cmd="showdown">${preset ? icon("rotate-ccw") + " Restore armies" : '<img alt="" src="/u17-0.webp"> Viltrumites <b>VS</b> Invincible <img alt="" src="/u27-1.webp">'}</button>
+ <div id="versus"><button id="showdown" data-cmd="showdown">${preset ? icon("rotate-ccw") + " Restore armies" : matchLabel(featured)}</button><button id="matches" data-cmd="arena">Matchups${icon("chevron-down")}</button></div>
  <div id="launch">${[0, 1].map((s) => `<button class="small team${s}" data-cmd="team ${s}" aria-label="Edit ${names[s]} army">${shield(s)}<b id="mobile${s}">${sum(armies[s])}</b></button>`).join("")}
  <button id="start" class="gold" data-cmd="start">${icon("swords")}Start War</button></div>
  <div id="tips"><span>${icon("mouse")}Drag to orbit</span><span>${icon("move")}Right drag to pan</span><span>${icon("scan")}Scroll to zoom</span></div>
@@ -146,7 +147,7 @@ function setup() {
 const clock = (v: number) =>
   Math.floor(v / 60) + ":" + String(Math.floor(v % 60)).padStart(2, "0");
 function playback() {
-  return `<div id="score">${shield(0)}<b id="left"></b><span>VS</span><b id="right"></b>${shield(1)}</div>
+  return `<div id="highlight" hidden></div><div id="score">${shield(0)}<b id="left"></b><span>VS</span><b id="right"></b>${shield(1)}</div>
  <aside id="tracked" hidden><img alt=""><div><b></b><span></span><meter min="0" max="1"></meter></div>${btn("home", "x", "Stop following")}</aside>
  <div id="outcome" hidden><h2></h2><div></div><button data-cmd="again">${icon("rotate-ccw")}Replay</button><button class="gold" data-cmd="edit">New war</button></div>
  <div id="player"><button id="edit" data-cmd="edit">${icon("arrow-left")}Setup</button>${btn("cinema", "clapperboard", "Cinematic camera (C)")}${btn("focus", "crosshair", "Follow a fighter (F)")}${btn("again", "skip-back", "Restart replay")}${btn("play", playing ? "pause" : "play", "Play or pause")}<time id="now"></time><input aria-label="Battle timeline" type="range" min="0" max="${replay!.duration}" step=".001" value="0"><time>${clock(replay!.duration)}</time><select title="Playback speed" aria-label="Playback speed">${[0.1, 0.25, 0.5, 1, 1.5, 2, 4, 8].map((v) => `<option value="${v}" ${v === speed ? "selected" : ""}>${v}×</option>`).join("")}</select></div>`;
@@ -245,25 +246,124 @@ function cards(keep = -1) {
       .querySelector<HTMLButtonElement>('[data-cmd="pick ' + keep + '"]')
       ?.focus({ preventScroll: true });
 }
-function togglePreset() {
-  if (!preset) {
-    preset = {
-      armies: armies.map((a) => a.slice()),
-      order: order.map((a) => a.slice()),
-    };
-    for (const s of [0, 1]) {
-      order[s] = members(s + 1);
-      armies[s] = types.map((_, i) => Number(faction(i) === s + 1));
+const battles = [
+  ["invincible", 1, 2, 17, 27],
+  ["avengers", 3, 4, 37, 47],
+  ["league", 5, 6, 57, 67],
+  ["titans", 1, 6, 18, 67],
+  ["machines", 4, 5, 50, 63],
+  ["mutants", 3, 2, 45, 28],
+] as const;
+const deepLink = new URLSearchParams(location.search).get("match");
+let featured = deepLink ? battles.findIndex((v) => v[0] === deepLink) : 1;
+function matchLabel(idx: number) {
+  const [, l, r, a, b] = battles[idx];
+  return (
+    '<img alt="" src="/u' +
+    a +
+    '-0.webp">' +
+    factions[l] +
+    " <b>VS</b> " +
+    factions[r] +
+    ' <img alt="" src="/u' +
+    b +
+    '-1.webp">'
+  );
+}
+let duel = [45, 57];
+function arena() {
+  show(
+    "Matchups",
+    `<div class="pairs">${battles.map((_, i) => `<button data-cmd="load ${i}">${matchLabel(i)}</button>`).join("")}</div>
+ <div class="duel-head"><h3>Head to head</h3><span>Standard forms · no outside prep</span></div>
+ <div class="compare">${duel
+   .map(
+     (k, i) =>
+       `<div class="team${i}"><select aria-label="${names[i]} fighter" id="duel${i}">${factions
+         .map(
+           (name, f) =>
+             `<optgroup label="${name}">${members(f)
+               .map(
+                 (j) =>
+                   `<option value="${j}" ${j === k ? "selected" : ""}>${types[j].name}</option>`,
+               )
+               .join("")}</optgroup>`,
+         )
+         .join("")}</select><div class="report"></div></div>`,
+   )
+   .join("")}</div>
+ <footer><button data-cmd="duel" class="gold">Load duel</button></footer>`,
+  );
+  const reports = modal.querySelectorAll<HTMLElement>(".report");
+  function inspect() {
+    for (const [i, k] of duel.entries()) {
+      const unit = types[k],
+        enemy = duel[1 - i],
+        rule = matchup(k, enemy),
+        special = hero(k);
+      reports[i].innerHTML =
+        `<img src="/u${k}-${i}.webp" alt=""><small>${unit.hp} HP · ${unit.power} DMG · ${unit.range} m reach</small><b>${special?.skill ?? unit.name}</b><p>${unit.role}</p><em>${rule.reason || "Base interval " + unit.period + "s"}</em>`;
     }
-  } else {
+  }
+  for (const i of [0, 1])
+    $("#duel" + i).onchange = (e) => {
+      duel[i] = Number((e.currentTarget as HTMLSelectElement).value);
+      inspect();
+    };
+  inspect();
+}
+function togglePreset(idx = featured, custom = false) {
+  if (preset && idx < 0 && !custom) {
     order = preset.order;
     armies[0] = preset.armies[0];
     armies[1] = preset.armies[1];
     preset = undefined;
+  } else {
+    preset ??= {
+      armies: armies.map((a) => a.slice()),
+      order: order.map((a) => a.slice()),
+    };
+    if (!custom) featured = idx;
+    for (const s of [0, 1]) {
+      order[s] = custom ? [duel[s]] : members(Number(battles[idx][s + 1]));
+      armies[s] = types.map((_, i) => Number(order[s].includes(i)));
+    }
   }
+  mobileTeam = -1;
   units = formation(armies);
   view.arrange(units);
   paint();
+}
+let moments: { time: number; label: string }[] = [];
+function highlights(r: Replay) {
+  moments = [];
+  for (const h of r.hits) {
+    if (h.applied == null || h.secondary) continue;
+    const id = units[h.from].kind,
+      actor = types[id].name;
+    const target = types[units[h.to].kind].name;
+    const label = h.evade
+      ? target + " · " + h.event
+      : h.revived
+        ? "The Immortal · Last stand"
+        : h.combo
+          ? actor + " · " + h.combo
+          : h.event && h.event.length <= 20
+            ? actor + " → " + target + " · " + h.event
+            : h.grounded
+              ? actor + " grounded " + target
+              : h.fatal && hero(id)
+                ? actor + " · " + hero(id)!.skill
+                : "";
+    if (label) moments.push({ time: h.applied, label });
+  }
+  moments.sort((a, b) => a.time - b.time);
+  let prev = -2;
+  moments = moments.filter((m) => {
+    if (m.time - prev < 1.78) return false;
+    prev = m.time;
+    return true;
+  });
 }
 function audioButtons() {
   const b = $("[data-cmd=music]");
@@ -306,6 +406,7 @@ function start() {
       return;
     }
     replay = e.data;
+    highlights(replay!);
     if (view.auto() && localStorage.getItem("war-cinema") !== "off")
       view.cinema(replay);
     playing = true;
@@ -369,7 +470,7 @@ document.addEventListener("click", (e) => {
       if (replay) play(false);
       show(
         "How to play",
-        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix ${types.length} types, or roll the dice for a surprise army. Search by name or power. Select a faction to add all ten members at once. The versus button previews both full teams. Restore armies brings back your earlier lineup. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
+        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix ${types.length} types, or roll the dice for a surprise army. Search by name or power. Select a faction to add all ten members at once. Matchups opens full-team battles or lets you compare any two opponents and load a duel. The cards show base damage before counters, buffs and dodges. Strong characters use their usual forms, without one-off power boosts. Cross-universe scaling is estimated. Restore armies brings back your earlier lineup. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
       );
       break;
     case "close":
@@ -434,8 +535,19 @@ document.addEventListener("click", (e) => {
       side = s;
       library();
       break;
+    case "arena":
+      arena();
+      break;
+    case "load":
+      modal.close();
+      togglePreset(s);
+      break;
+    case "duel":
+      modal.close();
+      togglePreset(-1, true);
+      break;
     case "showdown":
-      togglePreset();
+      togglePreset(preset ? -1 : featured);
       break;
     case "filter":
       category = s;
@@ -618,6 +730,11 @@ function tick(now: number) {
     const slider = $<HTMLInputElement>("[type=range]");
     slider.value = String(time);
     slider.style.setProperty("--fill", (time / replay.duration) * 100 + "%");
+    const tag = $("#highlight");
+    const moment = moments.find((m) => time >= m.time && time < m.time + 1.62);
+    tag.hidden = !moment || tracked >= 0 || time === replay.duration;
+    if (!tag.hidden && tag.textContent !== moment?.label)
+      tag.textContent = moment!.label;
     const end = $("#outcome");
     end.hidden = time < replay.duration;
     if (!end.hidden) {
@@ -643,9 +760,10 @@ function tick(now: number) {
   }
   requestAnimationFrame(tick);
 }
-if (new URLSearchParams(location.search).get("match") === "invincible") {
+if (deepLink && featured >= 0) {
   togglePreset();
 } else {
+  featured = 1;
   view.arrange(units);
   paint();
 }

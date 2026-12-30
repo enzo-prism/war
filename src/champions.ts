@@ -1,3 +1,4 @@
+import { atlasModel } from "./atlasModels";
 import * as T from "three";
 import { hero, faction } from "./cast.ts";
 import { Form } from "./sculpt";
@@ -23,6 +24,7 @@ export function champion(k: number) {
   return cache.get(k)!.clone();
 }
 function build(k: number) {
+  if (k >= 37) return atlasModel(k);
   const { id, build: b } = hero(k)!,
     g = new Form();
   const imperial = faction(k) === 1;

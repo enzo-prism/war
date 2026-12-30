@@ -8,7 +8,10 @@ const teams = (id: number) => types.map((_, k) => Number(faction(k) === id));
 const armies = formation([teams(1), teams(2)]);
 test("the showdown contains twenty distinct powers in non-overlapping ranks", () => {
   assert.equal(armies.length, 20);
-  assert.equal(new Set(cast.map((c) => c.skill)).size, 20);
+  assert.equal(
+    new Set(armies.map((u) => hero(u.kind)!).map((c) => c.skill)).size,
+    20,
+  );
   assert.equal(new Set(armies.map((u) => u.kind)).size, 20);
   for (const [i, u] of armies.entries()) {
     assert.equal(faction(u.kind), u.side + 1);

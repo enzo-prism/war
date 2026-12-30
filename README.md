@@ -2,11 +2,23 @@
 
 [Play War](https://war-battlefield.vercel.app/)
 
-A two-army 3D battle simulator for the browser. Send a Spartan phalanx against WWII tanks, put a dragon over a cavalry charge, or roll the dice for two surprise armies. Each side can field 100 units drawn from 37 types.
+A two-army 3D battle simulator for the browser. Send a Spartan phalanx against WWII tanks, put a dragon over a cavalry charge, or roll the dice for two surprise armies. Each side can field 100 units drawn from 77 types.
+
+## Matchups
+
+Choose **Matchups** to load a full 10-on-10 battle. For a duel, use the two selectors under **Head to head**. This panel shows base health, damage, reach, the signature move and one relevant interaction for each side. The simulation also considers attack timing, support, positioning and wounds.
+
+- [X-Men vs Avengers](https://war-battlefield.vercel.app/?match=avengers)
+- [Transformers vs Justice League](https://war-battlefield.vercel.app/?match=league)
+- [Viltrumites vs Justice League](https://war-battlefield.vercel.app/?match=titans)
+- [Avengers vs Transformers](https://war-battlefield.vercel.app/?match=machines)
+- [X-Men vs Invincible](https://war-battlefield.vercel.app/?match=mutants)
+
+Try Wolverine beside Colossus, Iron Man beside Thor or a pinning shot followed by Gambit’s cards. Watch the opening charge at 0.25× to see the alternate assemblies of Optimus Prime, Jazz and Grimlock. Combat captions, impacts, damage textures and transformations follow the playhead. [Scaling and reproducible trials](BALANCE.md) explain how the game handles crossovers.
 
 ## Viltrumites vs Invincible
 
-[Open the matchup](https://war-battlefield.vercel.app/?match=invincible) or click **Viltrumites vs Invincible** above Start War to load the full 10-on-10 matchup. Use **Restore armies** to recover your previous setup. To mix teams, open **Add unit**, search by name or ability, or choose either faction and click **Add full team**. Any unit can fight on either side. Rings under the fighters show team colors.
+[Open the matchup](https://war-battlefield.vercel.app/?match=invincible) or select **Viltrumites vs Invincible** in Matchups to load the full 10-on-10 matchup. Use **Restore armies** to recover your previous setup. To mix teams, open **Add unit**, search by name or ability, or choose either faction and click **Add full team**. Any unit can fight on either side. Rings under the fighters show team colors.
 
 - **Viltrumites** include Omni-Man, Thragg, Conquest, General Kregg, Anissa, Lucan, Thula, Vidor, Argall and Thaedus.
 - **Invincible** includes Invincible, Atom Eve, Robot, Battle Beast, The Immortal, Darkwing II, Tech Jacket, ReAniman, Cecil and Allen.
@@ -55,7 +67,7 @@ Deploy the generated `dist` directory as a static site. Vercel can import the re
 - `src/battle.ts` advances targeting, movement, pair separation, weapon cooldowns, projectile travel and damage at 15 fixed simulation ticks per second. A worker computes the full timeline before playback. Elimination wins, simultaneous elimination or reaching the three-minute limit with both sides alive is a draw.
 - `src/physics.ts` computes constrained infantry falls with gravity, joint separation and ground friction at 30 Hz. Replays interpolate saved positions. Vehicles and creatures use procedural death animations.
 - `src/actors.ts` and `src/rig.ts` batch models by team and type, then animate them with vertex weights and per-instance attributes. Animation and effects run on replay time so you can inspect a paused impact from another angle.
-- `src/cast.ts` defines the two extra factions. `src/champions.ts`, `src/faces.ts` and `src/sculpt.ts` build procedural meshes. `src/championRig.ts` animates the mesh sections, capes and braid for both visible and shadow passes.
+- `src/cast.ts` defines the six extra factions. `src/affinity.ts` calculates pair interactions. `src/atlasModels.ts` and `src/mech.ts` build the four newest teams. `src/champions.ts`, `src/faces.ts` and `src/sculpt.ts` build procedural meshes. `src/championRig.ts` animates the mesh sections, capes and braid for both visible and shadow passes.
 - `src/motion.ts` uses resolved simulation ticks to time attacks, reactions, weapon poses and effects. `src/weights.ts` finds the hands in the model topology. The vertex shader solves elbow positions for the moving grips.
 - `src/effects.ts` samples projectile flights, flames, sparks and debris. `src/ribbons.ts` reconstructs the blade path at twelve points from the same transforms as the weapon.
 - `src/terrain.ts` and `src/surface.ts` layer normal maps, project rock textures and animate ground cover. Maps share combat rules. Terrain around the arena is decorative.

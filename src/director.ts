@@ -1,3 +1,4 @@
+import { hero } from "./cast";
 import * as T from "three";
 import { type Replay, type Fighter, types, stride, hz } from "./battle";
 import { score, ease } from "./motion";
@@ -33,7 +34,8 @@ export function direct(
     let sum = 0,
       center = new T.Vector3(),
       radius = 0,
-      dragon = false;
+      dragon = false,
+      tall = 0;
     for (const e of events) {
       if (e.hit.launch > t + 2.2) break;
       if (!e.primary || !e.landed || Math.abs(t - e.contact) > 2.2) continue;
@@ -48,6 +50,7 @@ export function direct(
     else center.copy(last);
     for (let i = 0; i < units.length; i++) {
       if (replay.deaths[i] < t) continue;
+      tall = Math.max(tall, hero(units[i].kind)?.height ?? 0);
       const x = frame[i * stride],
         z = frame[i * stride + 1];
       radius = Math.max(
@@ -56,14 +59,17 @@ export function direct(
       );
     }
     if (n) center.lerp(last, 0.32);
-    center.y = dragon ? 1.91 : 1.11;
+    center.y = Math.max(tall * 0.44, dragon ? 1.91 : 1.11);
     if (n === 0) center.lerp(new T.Vector3(0, 1.89, 0), 0.66);
     const pullBack = n === 0 || n % 3 === 2;
-    const d = wide
-      ? Math.max(12, Math.min(46, radius * 2.13))
-      : pullBack
-        ? Math.max(8, Math.min(37, radius * 1.64))
-        : 6.15 + crowd * 4.57 + (dragon ? 1.9 : 0);
+    const d = Math.max(
+      tall * 2.25,
+      wide
+        ? Math.max(12, Math.min(46, radius * 2.13))
+        : pullBack
+          ? Math.max(8, Math.min(37, radius * 1.64))
+          : 6.15 + crowd * 4.57 + (dragon ? 1.9 : 0),
+    );
     const theta = wide ? 1.18 + n * 0.39 : 0.76 * Math.sin(n * 1.47 - 0.27);
     const lift = pullBack ? 0.42 : wide ? 0.51 : 0.204;
     keys.push(center);

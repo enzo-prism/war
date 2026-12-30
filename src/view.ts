@@ -238,17 +238,17 @@ export function battlefield(canvas: HTMLCanvasElement) {
         u.z * 1.6 + 12,
       );
     if (portrait) {
-      distance = 23;
+      distance = 25;
       for (const u of units)
         distance = Math.max(
           distance,
           (Math.abs(u.x) + 2) * 2.5,
-          ((Math.abs(u.z) + types[u.kind].r) * 2.63) / camera.aspect +
+          ((Math.abs(u.z) + types[u.kind].r) * 2.92) / camera.aspect +
             u.x * 0.49,
         );
     }
-    controls.target.set(0, innerWidth < 800 ? 1 : 2.12, portrait ? -1.68 : 0);
-    if (portrait) camera.position.set(distance * 0.71, distance * 0.87, -1.68);
+    controls.target.set(0, innerWidth < 800 ? 1 : 2.12, 0);
+    if (portrait) camera.position.set(distance * 0.71, distance * 0.87, 0);
     else camera.position.set(0, distance * 0.338 + 1.35, distance);
     controls.update();
   }

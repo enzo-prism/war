@@ -184,6 +184,53 @@ function playCue(
   const spec = hero(k);
   if (windup && spec) {
     switch (spec.id) {
+      case "clint":
+      case "ollie":
+      case "spidey":
+        play("bow", 0.42, k === 56 ? 1.6 : 1.08);
+        break;
+      case "storm":
+      case "thor":
+        play("steel", 0.25, 1.7, 0, 0.32);
+        play("blast", 0.51, 0.76, 0.09);
+        break;
+      case "scott":
+      case "tony":
+      case "vision":
+      case "shock":
+      case "scream":
+        play("flame", 0.36, 1.7, 0, 0.39);
+        play("steel", 0.17, 1.81);
+        break;
+      case "hulk":
+      case "grim":
+        play("growl", 0.5, 0.7);
+        play("rubble", 0.33, 0.83);
+        break;
+      case "prime":
+      case "mega":
+      case "ironhide":
+        play("blast", 0.56, 1.04);
+        play("steel", 0.38, 0.73);
+        break;
+      case "kurt":
+      case "flash":
+      case "panther":
+        play("cut", 0.37, 1.45);
+        break;
+      case "logan":
+      case "shayera":
+      case "steve":
+        play("steel", 0.39, 1.24);
+        play("cut", 0.27, 0.82);
+        break;
+      case "wanda":
+      case "jean":
+      case "john":
+      case "magneto":
+        play("steel", 0.23, 1.81, 0, 0.51);
+        play("bow", 0.27, 0.66);
+        break;
       case "cecil":
         play("steel", 0.17, 1.89, 0, 0.31);
         break;
@@ -307,6 +354,8 @@ export function mix(
     const strike = melee(a.kind) ? a.release - 0.118 : a.release;
     if (a.primary && before < strike && strike <= time)
       playCue(a, camera, speed, true, units);
+    if (a.hit.evade && before < a.contact && a.contact <= time)
+      voice("cut", 0.16, 1.66);
     if (a.landed && before < a.contact && a.contact <= time)
       playCue(a, camera, speed, false, units);
   }

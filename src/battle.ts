@@ -1,4 +1,5 @@
-import { cast, hero, faction, start } from "./cast.ts";
+import { profiles, matchup } from "./affinity.ts";
+import { cast, hero, start } from "./cast.ts";
 import { humanoid, tumble } from "./physics.ts";
 export const types = [
   {
@@ -200,7 +201,17 @@ export function formation(armies: Armies) {
     for (let first = 0; first < roster.length;) {
       const slice = roster.slice(
         first,
-        first + Math.max(1, Math.floor(width / 1.64)),
+        first +
+          Math.max(
+            1,
+            Math.floor(
+              width /
+                Math.max(
+                  1.64,
+                  ...roster.slice(first).map((k) => types[k].r * 2.32),
+                ),
+            ),
+          ),
       );
       const gaps = slice.map((k) => Math.max(1.31, types[k].r * 2.32));
       const row = Math.max(...gaps);
@@ -259,6 +270,14 @@ export type Hit = {
   applied?: number;
   revived?: boolean;
   ward?: boolean;
+  evade?: boolean;
+  event?: string;
+  combo?: string;
+  attack?: number;
+  secondary?: boolean;
+  damage?: number;
+  pin?: number;
+  grounded?: boolean;
   fatal?: boolean;
   time: number;
   x: number;
@@ -296,6 +315,17 @@ export function simulate(units: Fighter[], seed: number): Replay {
     revived: false,
     slow: 0,
     blink: 0,
+    snared: 0,
+    exposed: 0,
+    weakened: 0,
+    stored: 0,
+    reserve: u.kind === 37 ? 360 : 240,
+    charge: 0,
+    soaked: 0,
+    compromised: 0,
+    lock: -1,
+    chain: 0,
+    profile: profiles[u.kind],
   }));
   type Actor = (typeof fighters)[number];
   const deaths = fighters.map(() => Infinity);
@@ -312,10 +342,40 @@ export function simulate(units: Fighter[], seed: number): Replay {
       end = Math.min(end, t + 2.24);
     // Decide movement and attacks from the same snapshot for both armies.
     const guards = alive.filter((a) => a.champion?.id === "argall");
+    const support = alive.filter((a) =>
+      [
+        "john",
+        "prime",
+        "thor",
+        "peter",
+        "steve",
+        "scott",
+        "robot",
+        "eve",
+      ].includes(a.profile.id),
+    );
     for (const a of alive) {
       const spec = a.champion,
         key = spec?.id;
       a.dx = a.dz = 0;
+      if (key === "logan" && a.hp < a.stat.hp && a.reserve > 0) {
+        const regen = Math.min(
+          a.stat.hp - a.hp,
+          a.reserve,
+          (t - a.impact > 0.7 ? 38 : 16) / hz,
+        );
+        a.hp += regen;
+        a.reserve -= regen;
+      }
+      const fastball =
+        key === "logan" &&
+        a.last < 0 &&
+        support.some(
+          (p) =>
+            p.side === a.side &&
+            p.profile.id === "peter" &&
+            distance(a, p) < 144,
+        );
       let target: Actor | undefined,
         best = Infinity,
         score = Infinity;
@@ -324,15 +384,30 @@ export function simulate(units: Fighter[], seed: number): Replay {
         const d = distance(a, b);
         const weight = a.kind === 14 && b.stat.range > 5 ? 0.1 : 1;
         const rank =
-          key === "beast"
-            ? d / b.stat.hp ** 2
-            : key === "kregg"
-              ? d * (b.hp / b.stat.hp) ** 2
-              : (key === "anissa" || key === "dark") && b.stat.range >= 5
-                ? d * 0.06
-                : a.kind === 12 && d < 27 ** 2
-                  ? b.hp / 1000
-                  : d * weight;
+          key === "magneto" && b.profile.metal
+            ? d * 0.025
+            : key === "shock"
+              ? d / b.stat.hp ** 2
+              : (key === "sound" || key === "jazz") && b.profile.viltrum
+                ? d * 0.04
+                : (key === "scream" || key === "widow") && b.profile.circuitry
+                  ? d * 0.08
+                  : key === "jean"
+                    ? d / b.stat.speed ** 2
+                    : key === "beast"
+                      ? d / b.stat.hp ** 2
+                      : key === "kregg"
+                        ? d * (b.hp / b.stat.hp) ** 2
+                        : (key === "anissa" ||
+                              key === "dark" ||
+                              key === "clint" ||
+                              key === "kurt" ||
+                              key === "bruce") &&
+                            b.stat.range >= 5
+                          ? d * 0.06
+                          : a.kind === 12 && d < 27 ** 2
+                            ? b.hp / 1000
+                            : d * weight;
         if (rank < score) {
           target = b;
           best = d;
@@ -345,12 +420,15 @@ export function simulate(units: Fighter[], seed: number): Replay {
         dx = (b.x - a.x) / d,
         dz = (b.z - a.z) / d;
       // A dragon has to descend to fight at point-blank range.
-      if (a.kind === 10)
+      if (a.kind === 10 && a.snared > t) a.altitude = 1;
+      else if (a.kind === 10)
         a.altitude +=
           (Math.min(1, Math.max(0, (6 - d) / 2.7)) - a.altitude) * 0.23;
       if (spec?.flight)
         a.altitude +=
-          (Math.max(0, Math.min(1, (d - 1.4) / 3.5)) - a.altitude) * 0.31;
+          ((a.snared > t ? 0 : Math.max(0, Math.min(1, (d - 1.4) / 3.5))) -
+            a.altitude) *
+          0.31;
       if (key === "cecil" && d < 3.8 && t >= a.blink) {
         a.blink = t + 5.5;
         a.dx = -dx * 6;
@@ -365,11 +443,19 @@ export function simulate(units: Fighter[], seed: number): Replay {
           a.stat.range + Math.max(0, b.stat.r - 0.44),
         )
       ) {
-        const warp = key === "dark" && d > 3 && t >= a.blink;
-        if (warp) a.blink = t + 3.7;
+        const warp =
+          (key === "dark" || key === "kurt") &&
+          a.snared <= t &&
+          d > 3 &&
+          t >= a.blink;
+        if (warp) a.blink = t + (key === "kurt" ? 1.3 : 3.7);
         const step = warp
-          ? Math.min(8, d - 1.22)
-          : (a.stat.speed / hz) * (a.slow > t ? 0.38 : 1);
+          ? Math.min(key === "kurt" ? 14 : 8, d - 1.22)
+          : Math.min(
+              d - 1,
+              (a.stat.speed / hz) *
+                (a.snared > t ? 0.17 : a.slow > t ? 0.38 : fastball ? 3.4 : 1),
+            );
         a.dx = dx * step;
         a.dz = dz * step;
         if (a.kind === 14 && d > 5) a.dz += Math.sign(a.z || 1) * step * 0.45;
@@ -378,11 +464,89 @@ export function simulate(units: Fighter[], seed: number): Replay {
           (a.kind === 3 || a.kind === 9 || a.kind === 16) && a.last < 0;
         a.last = t;
         a.strikes++;
+        a.chain = a.lock === b.i ? Math.min(5, a.chain + 1) : 1;
+        a.lock = b.i;
+        const fury = 1 - a.hp / a.stat.hp;
+        const team = (name: string) =>
+          support.some(
+            (p) =>
+              p.side === a.side &&
+              p !== a &&
+              p.profile.id === name &&
+              distance(a, p) < 64,
+          );
+        const partner = fastball
+          ? "Fastball special"
+          : key === "tony" && team("thor")
+            ? "Lightning overcharge"
+            : key === "mark" && team("eve")
+              ? "Prism assist"
+              : a.profile.cyber && a.kind <= 62 && team("prime")
+                ? "Convoy"
+                : key === "clint" && team("steve")
+                  ? "Shield cover"
+                  : key === "jean" && team("scott")
+                    ? "Psychic link"
+                    : key === "tech" && team("robot")
+                      ? "Shared targeting"
+                      : key === "widow" && team("steve")
+                        ? "Shield cover"
+                        : "";
+        const surge =
+          key === "hulk"
+            ? 1 + fury * 0.95
+            : key === "flash" || key === "shock"
+              ? 1 + 0.18 * (a.chain - 1)
+              : key === "tony" && a.strikes % 3 === 0
+                ? 1.8
+                : key === "prime" && a.strikes === 1
+                  ? 1.52
+                  : key === "kal" && a.strikes === 1
+                    ? 1.6
+                    : key === "kara" && a.strikes % 2 === 0
+                      ? 1.28
+                      : 1;
+        const bonus = a.stored;
+        a.stored = 0;
+        const charged = key === "tony" && a.charge > t;
+        const heat = (key === "kal" || key === "kara") && a.strikes % 3 === 0;
+        const teamBoost =
+          partner === "Convoy"
+            ? 1.12
+            : partner === "Lightning overcharge"
+              ? 1.39
+              : partner === "Fastball special"
+                ? 2.5
+                : partner === "Prism assist"
+                  ? 1.19
+                  : partner === "Psychic link"
+                    ? 1.17
+                    : 1;
+        if (key === "thor" && a.strikes % 2 === 1)
+          for (const p of alive) {
+            if (
+              p.side === a.side &&
+              p.profile.id === "tony" &&
+              distance(a, p) < 144
+            )
+              p.charge = t + 1.7;
+          }
         a.ready =
           t +
           a.stat.period *
             (0.9 + random() * 0.2) *
-            (key === "mark" && a.hp < a.stat.hp / 2 ? 0.59 : 1);
+            (partner === "Shared targeting"
+              ? 0.76
+              : partner === "Shield cover"
+                ? 0.81
+                : 1) *
+            (key === "mark" && a.hp < a.stat.hp / 2
+              ? 0.66
+              : key === "hulk"
+                ? 1 - fury * 0.32
+                : key === "arcee" && b.exposed > t
+                  ? 0.5
+                  : 1);
         const splash = spec
           ? spec.splash
           : a.kind === 4 || a.kind === 16
@@ -402,7 +566,15 @@ export function simulate(units: Fighter[], seed: number): Replay {
                     o.side !== a.side &&
                     (a.kind !== 4 || distance(o, a) < 6.25) &&
                     distance(o, b) <
-                      (key === "cecil" ? 15 : spec ? 8 : a.kind === 11 ? 9 : 5),
+                      (key === "cecil"
+                        ? 15
+                        : a.profile.cyber
+                          ? 9
+                          : spec
+                            ? 8
+                            : a.kind === 11
+                              ? 9
+                              : 5),
                 )
                 .slice(0, splash),
             ]
@@ -431,7 +603,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
                       ? 1.6
                       : key === "vidor" && a.strikes % 3 === 0
                         ? 2
-                        : key === "thaedus" && faction(o.kind) === 1
+                        : key === "thaedus" && o.profile.viltrum
                           ? 1.6
                           : key === "robot" &&
                               [0, 1, 5, 15, 16].includes(o.kind)
@@ -459,7 +631,16 @@ export function simulate(units: Fighter[], seed: number): Replay {
                           : a.kind === 4
                             ? 0.36
                             : 0.2;
-          const hit = {
+          const hit: Hit = {
+            attack: a.strikes,
+            secondary: o !== b,
+            combo: heat
+              ? "Heat vision"
+              : bonus > 0
+                ? "Kinetic discharge"
+                : charged
+                  ? "Lightning overcharge"
+                  : partner || undefined,
             from: a.i,
             to: o.i,
             launch: t,
@@ -470,7 +651,16 @@ export function simulate(units: Fighter[], seed: number): Replay {
           hits.push(hit);
           pending.push({
             hit,
-            power: a.stat.power * mult * skill * (0.88 + random() * 0.24),
+            power:
+              (a.stat.power *
+                mult *
+                skill *
+                surge *
+                (a.weakened > t ? 0.69 : 1) *
+                teamBoost *
+                (charged ? 1.23 : 1) +
+                bonus) *
+              (spec ? 0.76 + random() * 0.48 : 0.88 + random() * 0.24),
           });
         }
       }
@@ -501,17 +691,139 @@ export function simulate(units: Fighter[], seed: number): Replay {
       if (a.hp <= 0) continue;
       const id = a.champion?.id,
         effect = fighters[hit.from].champion;
-      const guarded = guards.some(
-        (g) => g !== a && g.hp > 0 && g.side === a.side && distance(a, g) < 25,
-      );
+      const src = fighters[hit.from];
+      // A strike can trade on the killing tick but a fallen fighter
+      // cannot finish winding up a punch. Fired projectiles survive.
+      if (src.stat.range < 5 && deaths[src.i] < t) continue;
+      const rule = matchup(src.kind, a.kind);
+      const canDodge = a.exposed <= t && a.snared <= t && a.slow <= t;
+      if (canDodge && rule.dodge && random() < rule.dodge) {
+        hit.applied = t;
+        hit.evade = true;
+        hit.damage = 0;
+        hit.event = id === "jonn" || id === "vision" ? "Phase" : "Dodge";
+        a.dx += (a.i % 2 ? 1 : -1) * 0.45 * Math.cos(a.angle);
+        a.dz -= (a.i % 2 ? 1 : -1) * 0.45 * Math.sin(a.angle);
+        continue;
+      }
+      const field =
+        effect?.id !== "shayera" &&
+        support.some(
+          (p) =>
+            p.side === a.side &&
+            p.hp > 0 &&
+            p !== a &&
+            p.profile.id === "john" &&
+            distance(a, p) < 30,
+        );
+      const prism =
+        effect?.id !== "shayera" &&
+        support.some(
+          (p) =>
+            p.side === a.side &&
+            p.hp > 0 &&
+            p !== a &&
+            p.profile.id === "eve" &&
+            distance(a, p) < 37,
+        );
+      const guarded =
+        field ||
+        prism ||
+        guards.some(
+          (g) =>
+            g !== a && g.hp > 0 && g.side === a.side && distance(a, g) < 25,
+        );
       const resist =
         id === "allen"
           ? Math.min(0.4, 0.055 * a.wounds)
           : id === "eve" && fighters[hit.from].stat.range >= 5
             ? 0.44
             : 0;
-      if (guarded || resist > 0) hit.ward = true;
-      a.hp = Math.max(0, a.hp - power * (guarded ? 0.8 : 1) * (1 - resist));
+      if (guarded || resist > 0 || rule.scale < 0.7) hit.ward = true;
+      const exposed = a.exposed > t,
+        trap = a.snared > t;
+      const exploit =
+        (exposed || trap) &&
+        (effect?.id === "bruce" || effect?.id === "gambit");
+      // Large explosions lose energy away from the primary victim.
+      const falloff = hit.secondary
+        ? src.profile.cyber
+          ? 0.52
+          : src.champion
+            ? 0.73
+            : 1
+        : 1;
+      const breach =
+        a.compromised > t && (src.profile.energy || src.profile.electric);
+      const chain = a.soaked > t && src.profile.electric;
+      const disrupt = a.charge > t && id === "tony" && src.profile.electric;
+      const reactive = disrupt ? 0.35 : breach ? 1.62 : chain ? 1.55 : 1;
+      if (effect?.id === "arthur" || effect?.id === "storm") a.soaked = t + 2.5;
+      if (
+        (effect?.id === "vision" ||
+          effect?.id === "widow" ||
+          effect?.id === "tony") &&
+        a.profile.circuitry
+      )
+        a.compromised = t + 2.2;
+      if (effect?.id === "scream" && id === "tony") a.charge = 0;
+      if (effect?.id === "gambit" && trap)
+        a.ready = Math.max(a.ready, t + 0.45);
+      if (effect?.id === "shayera")
+        a.weakened =
+          id === "john" || id === "eve" || id === "wanda"
+            ? t + 1.4
+            : a.weakened;
+      const dmg =
+        power *
+        rule.scale *
+        falloff *
+        reactive *
+        (field ? 0.8 : prism ? 0.895 : guarded ? 0.8 : 1) *
+        (1 - resist) *
+        (exploit ? 1.74 : exposed ? 1.16 : 1);
+      hit.damage = Math.min(dmg, a.hp);
+      a.hp = Math.max(0, a.hp - dmg);
+      hit.event = breach
+        ? "Systems breach"
+        : chain
+          ? "Conductive strike"
+          : disrupt
+            ? "Charge absorbed"
+            : exploit
+              ? "Setup exploited"
+              : field
+                ? "Lantern shield"
+                : prism
+                  ? "Matter prism"
+                  : guarded
+                    ? "Royal guard"
+                    : rule.reason || undefined;
+      if (rule.hold) {
+        hit.pin = rule.hold;
+        hit.grounded = a.profile.flyer;
+        a.snared = Math.max(a.snared, t + rule.hold);
+        if (id === "flash" || id === "kurt")
+          a.ready = Math.max(a.ready, t + Math.min(0.54, rule.hold));
+      }
+      if (rule.interrupt) a.ready = Math.max(a.ready, t + rule.interrupt);
+      if (id === "panther" && src.profile.physical)
+        a.stored = Math.min(110, a.stored + power * 0.35);
+      if (effect) {
+        if (["scott", "clint", "bee", "sound"].includes(effect.id))
+          a.exposed = t + 1.66;
+        if (effect.id === "wanda") a.weakened = t + 1.67;
+        if (effect.id === "rogue" && !a.profile.machine && src.hp > 0) {
+          a.weakened = t + 1.1;
+          const drain = Math.min(
+            hit.damage * 0.44,
+            src.reserve,
+            src.stat.hp - src.hp,
+          );
+          src.hp += drain;
+          src.reserve -= drain;
+        }
+      }
       a.wounds++;
       if (id === "immortal" && !a.hp && !a.revived) {
         hit.revived = true;
@@ -528,11 +840,15 @@ export function simulate(units: Fighter[], seed: number): Replay {
       const attacker = fighters[hit.from];
       if (
         (effect?.impulse || [4, 5, 11, 16].includes(attacker.kind)) &&
-        a.stat.r < 1.4
+        (a.stat.r < 1.4 ||
+          effect?.id === "magneto" ||
+          src.profile.titan ||
+          src.profile.cyber)
       ) {
         const length = Math.sqrt(distance(a, attacker)) || 1;
         const impulse =
-          (effect?.impulse ?? (attacker.kind === 5 ? 1.32 : 0.78)) /
+          ((effect?.impulse ?? (attacker.kind === 5 ? 1.32 : 0.78)) *
+            (a.profile.cyber ? 0.62 : 1)) /
           (1 + a.stat.r);
         a.dx += ((a.x - attacker.x) / length) * impulse;
         a.dz += ((a.z - attacker.z) / length) * impulse;

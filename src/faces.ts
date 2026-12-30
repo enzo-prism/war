@@ -449,7 +449,9 @@ export function face(g: Form, id: string, skin: string, hair: string) {
           );
     }
   }
-  if (!["lucan", "cecil", "conquest", "dark"].includes(id)) {
+  if (
+    !["lucan", "cecil", "conquest", "dark", "masked", "magneto"].includes(id)
+  ) {
     if (id === "anissa" || id === "eve" || id === "nolan") {
       for (let i = 0; i < 6; i++) {
         const x = i * 0.023;

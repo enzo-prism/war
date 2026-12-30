@@ -1,3 +1,4 @@
+import { profiles } from "./affinity";
 import { hero } from "./cast";
 import { score, clamp, ease, melee, type Strike } from "./motion";
 import { ribbons } from "./ribbons";
@@ -58,7 +59,7 @@ export function effects(scene: T.Scene) {
       opacity: 0.66,
       depthWrite: false,
     }),
-    2500,
+    8200,
   );
   const p = new T.Object3D(),
     color = new T.Color(),
@@ -234,10 +235,235 @@ export function effects(scene: T.Scene) {
     p.scale.setScalar(r);
     draw(rings, c, energy);
   }
+  function bolt(
+    x: number,
+    y: number,
+    z: number,
+    tx: number,
+    ty: number,
+    tz: number,
+    age: number,
+    c: string,
+    width: number,
+  ) {
+    let px = x,
+      py = y,
+      pz = z;
+    const seed = Math.floor(age * 32) * 19 + x;
+    for (let n = 1; n <= 13; n++) {
+      const f = n / 13,
+        spread = Math.sin(Math.PI * f) * 0.42;
+      const nx = x + (tx - x) * f + spread * Math.sin(n * 41 + seed),
+        ny = y + (ty - y) * f + spread * Math.cos(n * 31 + seed),
+        nz = z + (tz - z) * f + spread * Math.sin(n * 57 - seed);
+      const d = Math.hypot(nx - px, ny - py, nz - pz);
+      streak(
+        (nx + px) * 0.5,
+        (ny + py) * 0.5,
+        (nz + pz) * 0.5,
+        nx - px,
+        ny - py,
+        nz - pz,
+        d + 0.025,
+        width,
+        c,
+        5.8,
+      );
+      px = nx;
+      py = ny;
+      pz = nz;
+    }
+  }
+  // Reconstruct flight, then place an elongated stain exactly at the ground intercept.
+  function spray(a: Strike, t: number) {
+    const { x, y, z, dx, dz, fatal } = a;
+    const power = fatal ? 1.33 : 0.66 + a.strength * 0.37;
+    const seed = x * 981 + z * 31 + a.hit.launch;
+    for (let i = 0; i < (fatal ? 26 : 10); i++) {
+      const rnd = fract(Math.sin(seed + i * 48.34) * 7823);
+      const theta = i * 2.4 + seed;
+      const sx = power * (dx * (1.18 + 2.41 * rnd) + Math.sin(theta) * 1.41),
+        sz = power * (dz * (1.18 + 2.41 * rnd) + Math.cos(theta) * 1.41);
+      const speed = power * (0.45 + 2.94 * rnd);
+      const land = (speed + Math.sqrt(speed * speed + 19.62 * y)) / 9.81;
+      const size = (0.012 + 0.036 * rnd) * power;
+      if (t < land) {
+        streak(
+          x + sx * t,
+          y + t * (speed - 4.905 * t),
+          z + sz * t,
+          sx,
+          speed - 9.81 * t,
+          sz,
+          size * 3,
+          size,
+          "#870606",
+        );
+      } else {
+        p.position.set(x + sx * land, 0.009 + 0.002 * rnd, z + sz * land);
+        p.rotation.set(0, Math.atan2(sx, sz), 0);
+        p.scale.set(size, 0.01, size * (2 + rnd * 3));
+        draw(mark, i % 3 ? "#720d08" : "#4a0906");
+      }
+    }
+  }
   function powers(a: Strike, age: number, dt: number, replay: Replay) {
     const { hit: h, kind: k, x, y, z, dx, dz, primary } = a;
     const spec = hero(k)!;
     const { id, tint: c } = spec;
+    if (primary && h.combo === "Heat vision" && age > -0.14 && age < 0.14) {
+      const f =
+        replay.frames[
+          Math.min(replay.frames.length - 1, Math.round(h.launch * hz))
+        ];
+      const head = spec.height * 0.89 + spec.flight * f[h.from * stride + 8];
+      for (const side of [-0.054, 0.054]) {
+        const ox = h.x + dz * side,
+          oz = h.z - dx * side;
+        streak(
+          (ox + x) * 0.5,
+          (head + y) * 0.5,
+          (oz + z) * 0.5,
+          x - ox,
+          y - head,
+          z - oz,
+          Math.hypot(x - ox, y - head, z - oz),
+          0.038,
+          "#ff1911",
+          5,
+        );
+      }
+      flash(x, y, z, 21, 3, true, "#ff2e17");
+    }
+    if (primary && h.combo === "Kinetic discharge" && age >= 0 && age < 0.42) {
+      halo(x, y, z, age * 4.8, c, 4 - 8 * age);
+      puff(x, y, z, 0.7 + age * 4, 1 - age / 0.42, c, 2.4);
+    }
+    if (
+      primary &&
+      age > -0.12 &&
+      age < 0.32 &&
+      (id === "storm" || id === "thor" || h.combo === "Lightning overcharge")
+    ) {
+      const f = 1 - ease(0.02, 0.32, age);
+      bolt(x + 0.66, y + 13, z - 0.43, x, y, z, age, "#80bfff", 0.079 * f);
+      flash(x, y + 0.47, z, 74 * f, 7, true, "#8bdcff");
+      if (age >= 0) wave(x, z, age, 2.14);
+    }
+    if (
+      primary &&
+      age >= 0 &&
+      age < 0.65 &&
+      [
+        "hulk",
+        "prime",
+        "grim",
+        "kal",
+        "mega",
+        "peter",
+        "kara",
+        "ironhide",
+      ].includes(id)
+    ) {
+      const r = spec.height > 4 ? 4.8 : 2.84;
+      wave(x, z, age, r);
+      burst(x, 0.23, z, age, 14, soil, r * 0.67);
+      halo(x, 0.07, z, 0.23 + Math.sqrt(age) * r, c, 2.4 * (1 - age / 0.65));
+      if (id === "grim") puff(x, y, z, 2.6, 1 - age / 0.65, "#ff6c0b", 4);
+    }
+    if (
+      primary &&
+      age > -0.23 &&
+      age < 0.38 &&
+      (id === "diana" || id === "arthur" || id === "thor" || id === "shayera")
+    ) {
+      const len = Math.hypot(x - h.x, z - h.z);
+      const f = age < 0 ? ease(-0.23, 0, age) : 1 - ease(0.02, 0.38, age);
+      const ox = h.x + (x - h.x) * f,
+        oz = h.z + (z - h.z) * f;
+      if (id === "diana" || id === "arthur") {
+        streak(
+          (h.x + ox) * 0.5,
+          (1.21 + y) * 0.5,
+          (h.z + oz) * 0.5,
+          dx * len,
+          y - 1.21,
+          dz * len,
+          f * len,
+          0.027,
+          c,
+          3.7,
+        );
+        if (id === "diana") halo(ox, y, oz, 0.48, c, f * 3);
+      } else if (len > 1.65) {
+        streak(
+          ox,
+          y + 0.42 * Math.sin(f * 3.14),
+          oz,
+          dx,
+          0.26,
+          dz,
+          0.38,
+          0.19,
+          "#aeb7c1",
+          1.2,
+        );
+        if (id === "thor") bolt(ox, y, oz, h.x, 1.4, h.z, age, c, 0.023 * f);
+      }
+    }
+    if (
+      age >= 0 &&
+      age < 0.56 &&
+      ["magneto", "john", "jean", "wanda", "sound", "jazz", "jonn"].includes(id)
+    ) {
+      const f = 1 - age / 0.56;
+      for (let j = 0; j < 3; j++)
+        halo(
+          x,
+          y + 0.32 * (j - 1),
+          z,
+          id === "jazz" || id === "sound" ? 0.39 + age * 2.7 : 0.53 + f * 0.28,
+          c,
+          f * 3.5,
+          j === 1 ? age * 4 : undefined,
+        );
+      if (id === "john" || id === "magneto") {
+        for (let j = 0; j < 6; j++) {
+          const a = (j * Math.PI) / 3 + age * 2.5;
+          streak(
+            x + 0.71 * Math.cos(a),
+            y,
+            z + 0.71 * Math.sin(a),
+            0,
+            1,
+            0,
+            1.7 * f,
+            0.045,
+            c,
+            2,
+          );
+        }
+      }
+    }
+    if (
+      primary &&
+      age >= 0 &&
+      age < 0.35 &&
+      ["flash", "kurt", "hank", "rogue", "panther"].includes(id)
+    ) {
+      for (const side of [-1, 1])
+        bolt(
+          x,
+          y,
+          z,
+          h.x + side * dz,
+          1.14 + side * 0.25,
+          h.z - side * dx,
+          age,
+          c,
+          0.026 * (1 - age / 0.35),
+        );
+    }
     if (primary && id === "cecil" && dt >= 0 && age < 0.28) {
       const f = 1 - ease(0.01, 0.28, age);
       halo(x, 0.09, z, 1.87, c, 2 * f);
@@ -266,11 +492,15 @@ export function effects(scene: T.Scene) {
         primary &&
         age > -0.23 &&
         age < 0.17 &&
-        (id === "thula" || id === "beast")
+        ["thula", "beast", "logan", "kurt", "panther"].includes(id)
       ) {
         const u = clamp((age + 0.23) / 0.4);
         const reach = Math.hypot(x - h.x, z - h.z);
-        for (let j = 0; j < (id === "beast" ? 3 : 1); j++) {
+        for (
+          let j = 0;
+          j < (id === "beast" || id === "logan" || id === "panther" ? 3 : 1);
+          j++
+        ) {
           for (let i = 0; i < 11; i++) {
             const q = u - i * 0.022;
             if (q < 0) continue;
@@ -297,13 +527,20 @@ export function effects(scene: T.Scene) {
         replay.frames[
           Math.min(replay.frames.length - 1, Math.round(h.launch * hz))
         ];
-      const sy = spec.height * 0.71 + spec.flight * f[h.from * stride + 8];
+      const sy =
+        spec.height * (["scott", "vision"].includes(id) ? 0.89 : 0.71) +
+        spec.flight * f[h.from * stride + 8];
       const u = clamp(dt / Math.max(0.01, a.contact - a.release));
       const fade = 1 - ease(0.002, 0.15, age);
-      const reach = Math.min(0.8, 0.52 * Math.hypot(x - h.x, z - h.z));
-      for (const side of id === "robot" ? [-1, 1] : [0]) {
-        const ox = h.x + dx * reach + dz * 0.23 * side,
-          oz = h.z + dz * reach - dx * 0.23 * side;
+      const reach = Math.min(
+        0.41 * spec.height,
+        0.52 * Math.hypot(x - h.x, z - h.z),
+      );
+      for (const side of ["robot", "ironhide", "arcee"].includes(id)
+        ? [-1, 1]
+        : [0]) {
+        const ox = h.x + dx * reach + dz * spec.height * 0.15 * side,
+          oz = h.z + dz * reach - dx * spec.height * 0.15 * side;
         const vx = x - ox,
           vy = y - sy,
           vz = z - oz;
@@ -311,9 +548,61 @@ export function effects(scene: T.Scene) {
         const tx = ox + vx * u,
           ty = sy + vy * u,
           tz = oz + vz * u;
+        if (id === "storm") {
+          if (u > 0.53) bolt(ox, sy, oz, tx, ty, tz, dt, c, 0.025 * fade);
+          continue;
+        }
+        if (id === "steve") {
+          for (let i = 0; i < 4; i++)
+            halo(
+              tx,
+              ty + 0.35 * Math.sin(u * 3.14),
+              tz,
+              0.324 - i * 0.056,
+              ["#e32834", "#ffffff", "#e32834", "#2559bc"][i],
+              1.36,
+              dt * 9,
+            );
+          continue;
+        }
+        if (id === "gambit") {
+          p.position.set(tx, ty + 0.46 * Math.sin(u * 3.14), tz);
+          p.scale.set(0.18, 0.026, 0.29);
+          p.rotation.set(dt * 3, dt * 18, dt * 6);
+          draw(crystals, c, 3.6);
+        }
+        if (id === "clint" || id === "ollie" || id === "bruce") {
+          streak(tx, ty, tz, vx, vy, vz, 0.79, 0.029, "#32232c");
+          streak(tx, ty, tz, vx, vy, vz, 0.19, 0.061, c, 3.3);
+          continue;
+        }
+        if (id === "spidey") {
+          streak(
+            (tx + ox) / 2,
+            (ty + sy) / 2,
+            (tz + oz) / 2,
+            vx,
+            vy,
+            vz,
+            len * u,
+            0.024,
+            c,
+            1.35,
+          );
+          if (age > 0)
+            for (let j = 0; j < 6; j++)
+              halo(x, y, z, 0.39 + j * 0.037, c, fade * 1.7, j * 1.04);
+          continue;
+        }
+        if (id === "widow" || id === "scream")
+          bolt(ox, sy, oz, tx, ty, tz, dt, c, 0.046 * fade);
         const tail = Math.min(
           u,
-          id === "tech" ? 1 : id === "robot" ? 0.38 : 0.23,
+          ["tech", "scott", "vision", "shock", "mega", "tony"].includes(id)
+            ? 1
+            : id === "robot"
+              ? 0.38
+              : 0.23,
         );
         const m = u - tail * 0.5;
         streak(
@@ -324,7 +613,13 @@ export function effects(scene: T.Scene) {
           vy,
           vz,
           tail * len,
-          (id === "tech" ? 0.118 : 0.054) * fade,
+          (id === "mega"
+            ? 0.25
+            : id === "tony" && h.attack! % 3 === 0
+              ? 0.153
+              : id === "tech" || id === "scott" || spec.height > 4
+                ? 0.118
+                : 0.054) * fade,
           c,
           3,
         );
@@ -391,7 +686,70 @@ export function effects(scene: T.Scene) {
       if (h.launch > t + 0.95) break;
       const age = t - a.contact,
         dt = t - a.release;
+      const victim = units[h.to].kind;
+      const armor =
+        profiles[victim].armor || [1, 3, 29, 33, 55].includes(victim);
+      const mechanical =
+        profiles[victim].machine || [33, 46, 47].includes(victim);
+      if (age > 1.93 && !fatal) {
+        if (
+          a.landed &&
+          !mechanical &&
+          !guarded &&
+          !h.ward &&
+          a.strength > 0.5
+        ) {
+          const n = 0.065 + a.strength * 0.048;
+          p.position.set(x + dx, 0.006, z + dz);
+          p.rotation.set(0, Math.atan2(dx, dz), 0);
+          p.scale.set(n, 0.01, n * 1.9);
+          draw(mark, "#630c0a");
+        }
+        continue;
+      }
+      if (
+        age >= 0 &&
+        a.landed &&
+        !guarded &&
+        !h.ward &&
+        !mechanical &&
+        (fatal || age < 1.52) &&
+        victim !== 16
+      )
+        spray(a, age);
       if (age > 1.93) continue;
+      if (h.evade && age >= 0 && age < 0.32) {
+        puff(
+          x,
+          y,
+          z,
+          1.7,
+          0.51 * (1 - age / 0.32),
+          hero(victim)?.tint ?? "#e6efff",
+        );
+        continue;
+      }
+      if (mechanical && a.landed && age >= 0 && age < 0.54) {
+        sparks(a, age, 18, 1.4);
+        burst(x, y, z, age, 9, "#474442", 1.33);
+      }
+      if (
+        h.pin &&
+        age >= 0 &&
+        age < h.pin &&
+        t < replay.deaths[h.to] &&
+        !h.fatal
+      ) {
+        const j = h.to * stride,
+          px = frame[j],
+          pz = frame[j + 1],
+          r = a.targetRadius + 0.11;
+        const f = 1 - ease(h.pin * 0.59, h.pin, age);
+        const c = hero(k)?.tint ?? "#ffcd55";
+        for (let n = 0; n < 2; n++)
+          halo(px, 0.21 + n * 0.16, pz, r * (1.04 + n * 0.065), c, f * 2.24);
+        if (h.grounded) puff(px, 0.05, pz, 1.91, f * 0.41, soil);
+      }
       if (primary) blades.sweep(sheet, a, t, units, replay);
       if (h.revived && age >= 0 && age < 1.08) {
         for (let j = 0; j < 3; j++)
@@ -556,7 +914,7 @@ export function effects(scene: T.Scene) {
         }
       }
       if (age < 0 || !a.landed) continue;
-      const armor = [0, 1, 3, 5, 15, 29, 33].includes(units[h.to].kind);
+
       if ((bomb || fire) && primary) {
         const scale = fire ? 0.79 : k === 11 ? 1.18 : 1;
         if (age < 0.68) {
@@ -616,16 +974,17 @@ export function effects(scene: T.Scene) {
       if (
         !guarded &&
         !h.ward &&
+        !mechanical &&
         ![5, 11, 16, 29, 33].includes(units[h.to].kind) &&
         age < 0.55
       ) {
-        const r = fatal ? 0.87 : 0.48;
+        const r = fatal ? 1.32 : 0.72;
         burst(
           x + dx * age * 1.57,
           y,
           z + dz * age * 1.57,
           age,
-          fatal ? 9 : 5,
+          fatal ? 15 : 8,
           "#740904",
           r,
         );
@@ -633,7 +992,7 @@ export function effects(scene: T.Scene) {
           x + 0.52 * dx,
           y + 0.17,
           z + 0.52 * dz,
-          age * 2.4,
+          age * 3.2,
           0.43 * (1 - age / 0.55),
           "#7a150d",
         );
@@ -653,13 +1012,30 @@ export function effects(scene: T.Scene) {
             vx = x - prev[j],
             vz = z - prev[j + 1];
           const d = Math.hypot(vx, vz);
-          if ((spec.id === "cecil" || spec.id === "dark") && d > 2) {
+          if (
+            (spec.id === "cecil" || spec.id === "dark" || spec.id === "kurt") &&
+            d > 2
+          ) {
             for (const s of [0, 1]) {
               const px = x - vx * s,
                 pz = z - vz * s;
               puff(px, 1, pz, 2.76, 0.8, s ? "#201934" : spec.tint);
               halo(px, 1, pz, 0.99, spec.tint, 2, Math.atan2(vx, vz));
             }
+          }
+          if (spec.id === "flash" && d > 0.37) {
+            for (let n = 0; n < 3; n++)
+              bolt(
+                x,
+                0.47 + n * 0.33,
+                z,
+                prev[j],
+                0.37 + n * 0.36,
+                prev[j + 1],
+                t + n,
+                spec.tint,
+                0.031,
+              );
           }
           if (spec.flight && frame[j + 8] > 0.29 && d > 0.52) {
             const y = spec.height * 0.66 + spec.flight * frame[j + 8],
@@ -698,18 +1074,41 @@ export function effects(scene: T.Scene) {
       }
       const x = frame[i * stride],
         z = frame[i * stride + 1];
-      const machine = [5, 11, 29].includes(units[i].kind);
+      const machine =
+        profiles[units[i].kind].machine || [33, 46, 47].includes(units[i].kind);
       for (let j = 0; j < 12; j++) {
         const a = i * 34.89 + j * 36.018,
           r = j * 0.067;
         p.position.set(x + r * Math.sin(a), 0.008, z + r * Math.cos(a));
         const r0 =
-          (machine ? 1.91 : 1) *
+          (machine ? 1.91 : 1.48) *
           (0.036 + 0.357 * Math.exp(-j * 0.31)) *
           Math.min(1, age * 3);
         p.scale.set(r0 * (0.81 + Math.abs(Math.sin(a))), r0, r0 * 0.72);
         p.rotation.set(0, a, 0);
         draw(mark, machine ? "#312520" : "#5f1712");
+      }
+      // Pooling at the actual ragdoll endpoints, including broken parts.
+      const rag = replay.ragdolls[i];
+      if (rag && age > 0.18) {
+        const offset = 28 * Math.min(Math.floor(age * 30), rag.length / 28 - 1);
+        const a = frame[i * stride + 2],
+          h =
+            hero(units[i].kind)?.height ?? (units[i].kind === 4 ? 3.58 : 1.85);
+        for (let n = 0; n < 7; n++) {
+          const j = offset + n * 4;
+          if ((n > 1 && !rag[j + 3]) || rag[j + 1] > 0.126) continue;
+          const xx = x + h * (rag[j] * Math.cos(a) + rag[j + 2] * Math.sin(a)),
+            zz = z + h * (rag[j + 2] * Math.cos(a) - rag[j] * Math.sin(a));
+          const size =
+            Math.min(1.32, h * 0.44) *
+            (0.29 + n * 0.025) *
+            ease(0.18, 1.87, age);
+          p.position.set(xx, 0.013, zz);
+          p.rotation.set(0, a + n, 0);
+          p.scale.set(size, 1, size * 1.46);
+          draw(mark, machine ? "#1f2227" : "#540504");
+        }
       }
       if (machine && age < 6)
         flash(x, 1, z, (1 - age / 6) * (17 + 7 * Math.sin(age * 12)), 5);

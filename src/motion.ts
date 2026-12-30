@@ -64,7 +64,7 @@ export function score(replay: Replay, units: Fighter[]) {
     );
     const f = replay.frames[tick],
       contact = tick / hz;
-    const landed = hit.applied !== undefined;
+    const landed = hit.applied !== undefined && !hit.evade;
     const prev = out[from].at(-1);
     const primary = prev?.hit.launch !== launch;
     const release = melee(k)
@@ -143,7 +143,7 @@ export function score(replay: Replay, units: Fighter[]) {
                 : 0.26,
     };
     if (primary) out[from].push(cue);
-    if (landed) incoming[to].push(cue);
+    if (landed || hit.evade) incoming[to].push(cue);
     events.push(cue);
   }
   for (const row of incoming) row.sort((a, b) => a.contact - b.contact);
