@@ -317,6 +317,426 @@ export function effects(scene: T.Scene, camera: T.Camera) {
     }
   }
   // Reconstruct flight, then place an elongated stain exactly at the ground intercept.
+  // Shape each ability around the struck body and the actual line of fire.
+  // Reuse the pooled meshes, including for the pre-impact beats.
+  function accent(
+    a: Strike,
+    age: number,
+    frame: Float32Array,
+    tint: string,
+    mechanical: boolean,
+  ) {
+    const { kind: k, hit: h, x, y, z, dx, dz } = a;
+    const { cue, impact } = finishes[h.finish!];
+    if (!cue || age < -0.45 || age > 0.63) return;
+    const load = ease(-0.45, -0.035, age),
+      release = ease(0.005, 0.39, age),
+      span = load * (1 - release),
+      flashBeat = ease(-0.095, 0, age) * (1 - ease(0.025, 0.21, age));
+    const r = Math.min(1.65, a.targetRadius + 0.21),
+      j = h.to * stride;
+    const cx = frame[j],
+      cz = frame[j + 1],
+      cy = y - (h.liftAtDeath ?? 0) * (1 - load);
+    const line = (
+      u: number,
+      v: number,
+      w: number,
+      U: number,
+      V: number,
+      W: number,
+      d: number,
+      c = tint,
+      heat = 2.6,
+    ) => {
+      if (d > 0.001)
+        streak(
+          (u + U) * 0.5,
+          (v + V) * 0.5,
+          (w + W) * 0.5,
+          U - u,
+          V - v,
+          W - w,
+          Math.hypot(U - u, V - v, W - w),
+          d,
+          c,
+          heat,
+        );
+    };
+    const hand = h.hand ?? 1;
+    const color = hero(k)?.tint ?? "#ffc774";
+    switch (cue) {
+      case "tether":
+      case "web": {
+        const web = cue === "web",
+          gold = k === 69,
+          hue = web
+            ? "#e7eeff"
+            : gold
+              ? "#ffc03d"
+              : k === 23
+                ? "#c6a28e"
+                : "#949eaa";
+        const i = h.from * stride,
+          source = hero(k);
+        const sy =
+          (source?.height ?? 1.85) * 0.69 +
+          (source?.flight ?? 0) * frame[i + 8] +
+          frame[i + 9];
+        const angle = age * 3,
+          radius = r * (1.19 - 0.54 * load + release * 0.6);
+        const n = web ? 36 : 24;
+        for (let b = 0; b < n; b++) {
+          const q = b / n,
+            theta = angle + q * Math.PI * (web ? 6 : 4),
+            end = theta + Math.PI / 6;
+          const hi = cy + (q - 0.5) * (web ? 1.12 : 0.52);
+          line(
+            cx + Math.cos(theta) * radius,
+            hi,
+            cz + Math.sin(theta) * radius,
+            cx + Math.cos(end) * radius,
+            hi + 0.028,
+            cz + Math.sin(end) * radius,
+            (web ? 0.019 : 0.032) * span,
+            hue,
+            gold ? 3.1 : 1.5,
+          );
+        }
+        if (age < 0.04 && (currentReplay?.deaths[h.from] ?? 0) > currentTime) {
+          const sx = frame[i],
+            sz = frame[i + 1];
+          line(
+            sx,
+            sy,
+            sz,
+            cx + radius * Math.cos(angle),
+            cy,
+            cz + radius * Math.sin(angle),
+            0.029 * span,
+            hue,
+          );
+          if (web)
+            line(
+              sx + 0.19 * dz,
+              sy - 0.14,
+              sz - 0.19 * dx,
+              cx - radius * Math.cos(angle),
+              cy + 0.41,
+              cz - radius * Math.sin(angle),
+              0.017 * span,
+              hue,
+            );
+        }
+        break;
+      }
+      case "prism":
+      case "cage":
+      case "metal":
+      case "mind":
+      case "force": {
+        const cage = cue === "cage",
+          m = cue === "metal";
+        const c = m ? "#a29192" : tint,
+          count = cage ? 6 : 9;
+        for (let i = 0; i < count; i++) {
+          const q = (i * Math.PI * 2) / count + age * (m ? 7 : 1.28),
+            radius = r * (1.91 - 1.23 * load + release * 1.97),
+            u = cx + Math.sin(q) * radius,
+            w = cz + Math.cos(q) * radius;
+          const len = (0.37 + load * 0.54) * (1 - release * 0.67);
+          if (cage) {
+            line(u, cy - len, w, u, cy + len, w, 0.034 * span, c);
+            for (const s of [-1, 1])
+              line(
+                u,
+                cy + len * s,
+                w,
+                cx + Math.sin(q + Math.PI / 3) * radius,
+                cy + len * s,
+                cz + Math.cos(q + Math.PI / 3) * radius,
+                0.022 * span,
+                c,
+              );
+          } else if (cue === "force") {
+            p.position.set(u, 0.06 + span * (0.32 + 0.26 * Math.sin(q * 4)), w);
+            p.rotation.set(q, q + age * 9, q * 0.71);
+            p.scale.setScalar(0.125 * span);
+            draw(debris, soil);
+          } else if (cue === "mind") {
+            if (i < 3)
+              halo(
+                x,
+                y + 0.12 * i,
+                z,
+                (0.12 + i * 0.18 + release * 0.9) * load,
+                c,
+                span * 1.33,
+                i === 1 ? Math.atan2(dx, dz) : undefined,
+              );
+          } else {
+            p.position.set(u, cy + Math.sin(3 * q) * 0.54, w);
+            p.rotation.set(q * 0.51 + age * 5, q, 1.07 + q);
+            p.scale.set(0.069 * span, 0.43 * span, 0.092 * span);
+            draw(m ? debris : crystals, c, m ? 1.13 : 2.2);
+          }
+        }
+        break;
+      }
+      case "storm":
+      case "arc":
+      case "speed": {
+        if (age < -0.19 || age > 0.26) break;
+        for (let i = 0; i < 3; i++) {
+          const q = i * 2.094 + age * 9;
+          const high = cue === "storm";
+          const d = cue === "speed" ? 2.61 : high ? 0.87 : 1.03;
+          bolt(
+            x + d * Math.cos(q),
+            high ? y + 4 : y + Math.sin(q) * 0.61,
+            z + d * Math.sin(q),
+            x,
+            y,
+            z,
+            age + i,
+            tint,
+            (high ? 0.054 : 0.024) * span,
+          );
+        }
+        break;
+      }
+      case "frost":
+      case "flame":
+      case "cyclone": {
+        for (let i = 0; i < 24; i++) {
+          const u = i / 24,
+            theta = u * 16 + age * 8;
+          const rad = (0.22 + u) * r * (1.37 - 0.62 * span + release);
+          const vx = cx + rad * Math.sin(theta),
+            vy = Math.max(0.1, cy - 1.1 + u * 2.24),
+            vz = cz + rad * Math.cos(theta);
+          if (cue === "frost") {
+            p.position.set(vx, vy * load, vz);
+            p.rotation.set(
+              0.39 * Math.sin(theta),
+              theta,
+              0.48 * Math.cos(theta),
+            );
+            p.scale.set(0.047 * span, 0.36 * span, 0.066 * span);
+            draw(crystals, "#9bebff", 1.8);
+          } else if (cue === "cyclone")
+            streak(
+              vx,
+              vy,
+              vz,
+              Math.cos(theta),
+              0.26,
+              -Math.sin(theta),
+              0.53 * span,
+              0.018 * span,
+              tint,
+              1.77,
+            );
+          else
+            puff(
+              vx,
+              vy + release * 0.78,
+              vz,
+              0.29 * span,
+              0.47 * span,
+              i % 3 ? "#ff7226" : "#ffcd62",
+              2,
+              theta,
+            );
+        }
+        break;
+      }
+      case "smoke":
+      case "blink": {
+        const puffTime = age + 0.34;
+        if (puffTime < 0) break;
+        for (let i = 0; i < 11; i++) {
+          const q = i * 2.4,
+            spread = 0.37 + puffTime;
+          puff(
+            cx + Math.cos(q) * spread,
+            0.23 + (0.46 + 0.24 * Math.sin(q)) * puffTime,
+            cz + Math.sin(q) * spread,
+            0.33 + spread,
+            0.72 * (1 - release),
+            cue === "blink" ? "#51206d" : "#39353e",
+            1,
+            q + age * 3,
+          );
+        }
+        break;
+      }
+      case "cards":
+      case "volley":
+      case "twin":
+      case "arrow":
+      case "tracer":
+      case "beam":
+      case "powder":
+      case "orbit":
+      case "shell": {
+        const count =
+          cue === "cards" ? 5 : cue === "volley" ? 3 : cue === "twin" ? 2 : 1;
+        const near = Math.min(2.78, Math.hypot(x - h.x, z - h.z));
+        if (age < Math.max(-0.26, a.release - a.contact - 0.07) && !melee(k))
+          break;
+        for (let i = 0; i < count; i++) {
+          const lane = i - (count - 1) / 2,
+            q = age + 0.031 * (count - 1 - i);
+          const u = clamp(-q / 0.23),
+            v = clamp((q + 0.24) / 0.07) * (1 - ease(0, 0.106, q));
+          if (!v) continue;
+          const d = cue === "orbit" ? 0 : near * u;
+          const sx = x - dx * d + dz * lane * (0.14 + u * 0.71),
+            sz = z - dz * d - dx * lane * (0.14 + u * 0.71);
+          const sy =
+            y + (cue === "orbit" ? 6 * u : Math.sin(Math.PI * u) * 0.13 * lane);
+          if (cue === "cards") {
+            p.position.set(sx, sy, sz);
+            p.rotation.set(1.17, q * 17 + i, q * 12);
+            p.scale.set(0.18 * v, 0.27 * v, 0.025 * v);
+            draw(debris, "#ff45aa", 2.63);
+          }
+          const length = cue === "arrow" ? 0.68 : 0.38;
+          if (cue === "beam" || cue === "orbit")
+            line(sx, sy, sz, x, y, z, 0.064 * v, color, 3.88);
+          else
+            line(
+              sx,
+              sy,
+              sz,
+              sx - dx * length,
+              sy,
+              sz - dz * length,
+              0.025 * v,
+              cue === "arrow" ? "#ccb899" : color,
+              1.96,
+            );
+        }
+        break;
+      }
+      case "drain": {
+        for (let i = 0; i < 13; i++) {
+          const u = fract(i * 0.137 + age * 2.6),
+            theta = i * 2.4;
+          const lift = Math.sin(theta) * 0.39 * (1 - u);
+          streak(
+            x - dx * u * 0.56 + dz * lift,
+            y + lift,
+            z - dz * u * 0.56 - dx * lift,
+            -dx,
+            -lift,
+            -dz,
+            0.14 * span,
+            0.032 * span,
+            tint,
+            2.64,
+          );
+        }
+        break;
+      }
+      case "sonic":
+      case "disc": {
+        for (let i = 0; i < 4; i++) {
+          const q = age + 0.145 - 0.041 * i;
+          if (q < 0 || q > 0.31) continue;
+          halo(
+            x + dx * (q * 3 - 0.49),
+            y,
+            z + dz * (q * 3 - 0.49),
+            (0.06 + q * 3.7) * (cue === "disc" ? 0.54 : 1),
+            color,
+            1.37 * (1 - q / 0.31),
+            Math.atan2(dx, dz),
+          );
+        }
+        break;
+      }
+      case "quake":
+      case "stone":
+      case "drop": {
+        if (age >= 0) {
+          wave(cx, cz, age, 2.7);
+          for (let i = 0; i < 9; i++) {
+            const q = i * 2.4,
+              out = 1.21 * ease(0, 0.19, age);
+            line(
+              cx + Math.sin(q) * 0.17,
+              0.033,
+              cz + Math.cos(q) * 0.17,
+              cx + Math.sin(q) * out,
+              0.034,
+              cz + Math.cos(q) * out,
+              0.045 * (1 - release),
+              "#362825",
+              0.8,
+            );
+          }
+        }
+        break;
+      }
+      case "check":
+      case "flurry":
+      case "clamp":
+      case "ram":
+      case "drive":
+      case "knee":
+      case "kick":
+      case "bite":
+      case "blade":
+      case "cross":
+      case "claw":
+      case "spear":
+      case "sweep": {
+        if (cue === "flurry" || cue === "check") {
+          for (const delay of [0.285, 0.162]) {
+            const dt = age + delay;
+            if (dt > 0 && dt < 0.09)
+              halo(
+                x,
+                cy - 0.22,
+                z,
+                0.08 + dt * 1.98,
+                "#ffdbac",
+                1.18 * (1 - dt / 0.09),
+                Math.atan2(dx, dz),
+              );
+          }
+        }
+        if (age < 0 || !flashBeat) break;
+        // A narrow fan in the actual direction of the moving edge.
+        const lean =
+          impact === "launch" ? 1.4 : impact === "slam" ? -0.72 : 0.23;
+        const sweep = cue === "blade" || cue === "cross" || cue === "claw";
+        for (let i = 0; i < 9; i++) {
+          const q = i * 2.4;
+          const lateral = (sweep ? hand * 1.4 : 0) + Math.sin(q);
+          const u = dx + dz * lateral,
+            v = lean + 0.64 * Math.cos(q),
+            w = dz - dx * lateral;
+          const d = 0.08 + age * (1.7 + i * 0.27);
+          streak(
+            x + d * u,
+            cy + d * v,
+            z + d * w,
+            u,
+            v,
+            w,
+            0.14 * flashBeat,
+            0.016 * flashBeat,
+            mechanical ? "#ffb747" : "#811b21",
+            mechanical ? 2.7 : 0.86,
+          );
+        }
+      }
+    }
+  }
+
   function execute(
     a: Strike,
     age: number,
@@ -338,6 +758,7 @@ export function effects(scene: T.Scene, camera: T.Camera) {
     const f = frame[h.to * stride],
       g = frame[h.to * stride + 1];
     arcs.emit(a, age);
+    accent(a, age, frame, tint, mechanical);
     if (age < 0) {
       const pre = ease(-0.45, -0.055, age);
       if (
@@ -2117,6 +2538,57 @@ export function effects(scene: T.Scene, camera: T.Camera) {
       }
       // Pooling at the actual ragdoll endpoints, including broken parts.
       const rag = replay.ragdolls[i];
+      // Resolve the second impact at the first hard hip or shoulder
+      // landing. Reconstruct from the replay so slowing or rewinding is safe.
+      if (rag && age < 2.5 && sheet.fallen[i]?.hit.finish) {
+        const last = Math.min(
+          Math.floor(age * physicsHz),
+          rag.length / poseSize - 1,
+        );
+        const h =
+          hero(units[i].kind)?.height ?? (units[i].kind === 4 ? 3.58 : 1.85);
+        const yaw = frame[i * stride + 2],
+          c = Math.cos(yaw),
+          s = Math.sin(yaw);
+        landing: for (let step = 1; step <= last; step++) {
+          for (let n = 0; n < 2; n++) {
+            const j = step * poseSize + n * 4;
+            const v = (rag[j + 1 - poseSize] - rag[j + 1]) * h * physicsHz;
+            if (rag[j + 1] > (n === 0 ? 0.084 : 0.105) || v < 1.46) continue;
+            const dt = age - step / physicsHz;
+            if (dt < 0.41) {
+              const px = x + h * (rag[j] * c + rag[j + 2] * s),
+                pz = z + h * (rag[j + 2] * c - rag[j] * s);
+              const py = ground(replay, t, px, pz);
+              const force = Math.min(1.86, v * 0.19);
+              for (let q = 0; q < 9; q++) {
+                const a = q * 2.4,
+                  dist = 0.13 + dt * (1.08 + force);
+                puff(
+                  px + dist * Math.sin(a),
+                  py + 0.11 + dt * 0.32,
+                  pz + dist * Math.cos(a),
+                  (0.17 + dt * 1.08) * force,
+                  0.49 * (1 - dt / 0.41),
+                  soil,
+                  1,
+                  a + dt,
+                );
+              }
+              burst(
+                px,
+                py + 0.07,
+                pz,
+                dt,
+                machine ? 15 : 8,
+                machine ? "#ff9533" : soil,
+                force,
+              );
+            }
+            break landing;
+          }
+        }
+      }
       if (rag && age > 0.18) {
         const offset =
           poseSize *

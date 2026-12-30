@@ -87,9 +87,15 @@ export function killcam(
     const angle =
       axis + side * ((ranged ? 2.15 : 1.36) + 0.31 * hit + 0.4 * out);
     const big = units.length > 8;
+    // Leave headroom for the arc above the simulated centre. The apex
+    // often precedes impact by several frames, especially for a vault.
+    const elevated =
+      ["rise", "leap", "spike"].includes(info.path) || info.cue === "knee";
+    const headroom = ranged ? 0 : (elevated ? 0.6 : 0.16) * (1 - out);
+
     const scale = ranged ? size(to) : height;
     const wide = aspect < 0.86;
-    const dist = Math.max(4, scale * 2.14, types[units[to].kind].r * 3.5);
+    const dist = Math.max(4, scale * 2.32, types[units[to].kind].r * 3.5);
     const turnAway = info.path === "behind" || info.path === "orbit";
     const extra = turnAway ? 0.57 : 0;
     const goal = victim
@@ -98,7 +104,7 @@ export function killcam(
         attacker,
         ranged ? Math.min(0.29, 1.03 / Math.max(0.1, gap)) : 0.5 - 0.34 * out,
       );
-    goal.y = Math.max(0.61, goal.y + 0.14 * (1 - out));
+    goal.y = Math.max(0.61, goal.y + 0.14 * (1 - out) + headroom * 0.51);
     const needed = ranged
       ? dist + 0.25
       : Math.max(
@@ -108,6 +114,7 @@ export function killcam(
         );
     const range =
       Math.max(needed, wide ? dist * 1.44 : dist) +
+      headroom +
       1.03 * (1 - hit) +
       out * 0.81 -
       0.22 * ease(-0.16, 0.015, age) * (1 - ease(0.025, 0.28, age));

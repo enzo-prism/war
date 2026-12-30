@@ -82,6 +82,10 @@ export function championRig(
     vec4 rear=texelFetch(incidents,ivec2(10,row),0);
     vec4 core=texelFetch(incidents,ivec2(11,row),0);
     float blend=rear.w;
+    vec4 balance=texelFetch(incidents,ivec2(25,row),0);
+    vec4 pace=texelFetch(incidents,ivec2(26,row),0);
+    vec4 expression=texelFetch(incidents,ivec2(17,row),0);
+    vec4 clavicle=texelFetch(incidents,ivec2(22,row),0);
     vec4 mode=actor>=77||actor==37?texelFetch(incidents,ivec2(12,row),0):vec4(0.);
     bool failed=actor==83&&innerArm&&hand>0.&&hurt>.62;
     if(part==18){
@@ -328,6 +332,13 @@ export function championRig(
       shoulder=mix(shoulder,-.94+.56*hand,slip);
       bend=mix(bend,-1.89,slip);
       fan=mix(fan,-.4,slip);
+      // High guard, open off-hand, air braking and a damaged guard.
+      float ready=balance.x*(robot?.33:ranged?.6:1.);
+      shoulder-=ready*(.79+.27*hand)+.28*pace.w;
+      bend-=ready*(.91-.18*hand);
+      fan+=abs(balance.z)*.31+balance.y*.43-.19*ready;
+      shoulder+=balance.w*step(0.,hand)*.39-.29*pace.y;
+      bend+=balance.w*step(0.,hand)*.21;
       // The same local arm curves drive the visible and shadow skin.
       vec3 pose=hand<0.?lead.xyz:vec3(lead.w,rear.xy);
       shoulder=mix(shoulder,pose.x,blend);
@@ -340,7 +351,16 @@ export function championRig(
         float reach=sin(mode.y*3.14159);
         shoulder=mix(shoulder,-2.91,reach);bend=mix(bend,-1.51,reach);fan=mix(fan,-.19,reach);
       }
+      if(detail.x<0. && part>=4){
+        vec3 hinge=detail.yzw*loc;
+        p-=hinge;
+        float flex=expression.x*(1.-.065*(-detail.x-1.));
+        p.xy=spin(hand*flex*(.64+.92*(1.-smoothstep(.0,.046,detail.z-position.y))))*p.xy;
+        p.yz=spin(.13*flex*(detail.x+2.5))*p.yz;
+        p+=hinge;
+      }
       vec3 origin=loc*vec3(.304*b*hand,1.51,0.);
+      vec3 gripRest=p-vec3(.304*b*hand,.833,0.)*loc;
       if(actor>=77&&part>=4&&detail.x>=10.){
         vec3 gripPoint=loc*vec3(hand*.304*b,.833,0.);
         p-=gripPoint;
@@ -382,20 +402,33 @@ export function championRig(
       p.xy=spin(hand*fan)*p.xy;
       p.yz=spin(shoulder)*p.yz;
       p.xz=spin(hand*((arm*.43+cock*.18)*(1.-grasp)+.081*grasp))*p.xz;
-      if(blend>0.&&actor<77){
+      if(blend>0.&&!innerArm){
         vec4 elbow=texelFetch(incidents,ivec2(13,row),0);
+        int slot=14;
+        if(hand*elbow.w<=0.&&expression.w>0.){
+          elbow=texelFetch(incidents,ivec2(15,row),0);slot=16;
+        }
         float influence=hand*elbow.w;
         if(influence>0.){
           vec3 down=vec3(0.,-1.,0.);
+          vec3 lower=texelFetch(incidents,ivec2(slot,row),0).xyz;
           vec3 aimed=part<4?orient(restArm,down,elbow.xyz):
-            elbow.xyz*loc+orient(restArm-.32*loc*down,down,texelFetch(incidents,ivec2(14,row),0).xyz);
+            elbow.xyz*loc+orient(restArm-.32*loc*down,down,lower);
+          if(part>=4&&(actor>=77&&detail.x>=10.||actor==49||actor==72||actor==43)){
+            vec4 line=texelFetch(incidents,ivec2(hand<0.?23:24,row),0);
+            if(line.w>0.&&(detail.x>=10.||position.z>.11||position.z<-.11)){
+              aimed=loc*(elbow.xyz+lower)+orient(gripRest,vec3(0.,0.,1.),line.xyz);
+            }
+          }
           p=mix(p,aimed,influence);
         }
       }
       p+=origin;
+      p.z+=loc*clavicle.x;
       if(innerArm)p.y-=.14*mode.y*loc;
     }
     if(part>=6&&part<=9){
+     vec3 bindLeg=p;
      p.y-=loc*.943;
      float kick=blend*max(0.,core.y*hand);
      float snap=(actor==68||actor==56||actor==52||actor==43||actor==32)&&combo==3.&&side==hand?(1.-blend):0.;
@@ -410,21 +443,50 @@ export function championRig(
      if((dash||actor==44||actor==52)&&hand==side)stepAngle-=1.33*attack;
      if(actor==70)stepAngle+=.57*hand*stepCycle;
      stepAngle+=(-.63+.57*hand)*thrown+(.53*hand-.44)*slip+grasp*(hand*.46-.27);
+     stepAngle+=pace.x*(.35+.44*hand)-.26*balance.y+pace.y*hand*.43*stepCycle;
      p.yz=spin(stepAngle-snap*(1.05*wind+1.8*attack+.63*follow)-kick*(1.93-.42*core.z)+hand*.065*(1.-run)+.19*side*hand*attack-.18*wind)*p.yz;
      p.x+=loc*hand*.057;
      p.y+=loc*.943;
+     int leg=hand<0.?18:20;
+     vec4 thigh=texelFetch(incidents,ivec2(leg,row),0);
+     if(thigh.w>0.){
+       vec4 calf=texelFetch(incidents,ivec2(leg+1,row),0);
+       vec3 down=vec3(0.,-1.,0.);
+       vec3 origin=vec3(.109*b*hand,.943,0.)*loc;
+       vec3 rest=bindLeg-origin;
+       vec3 planted=origin+orient(rest,down,thigh.xyz);
+       if(part>=8){
+         vec3 knee=origin+thigh.xyz*loc;
+         planted=knee+orient(rest-.428*loc*down,down,calf.xyz);
+         // Cancel shin pitch at the ankle while the boot carries weight.
+         vec3 foot=rest-.867*loc*down;
+         foot.xz=spin(.11*hand)*foot.xz;
+         planted=mix(planted,knee+calf.xyz*loc+foot,(1.-calf.w)*(1.-smoothstep(.104,.194,position.y)));
+       }
+       p=mix(p,planted,thigh.w);
+     }
     }else{
       if(part==1||part==11)p.y-=.014*loc;
       if(part==1){
         p.xz=spin(-.64*twist+blend*core.w+.055*sin(clock*1.34+action.y)+.21*side*max(0.,-gesture.w))*p.xz;
         p.y-=loc*1.69;
-        p.xy=spin(.036*hurt+.18*gesture.w*side)*p.xy;
+        p.xy=spin(.036*hurt+.18*gesture.w*side+expression.z)*p.xy;
+        p.yz=spin(expression.y+.092*balance.w-.12*balance.y)*p.yz;
         p.yz=spin(-flight*(diver?.75:.31))*p.yz;
         p.y+=loc*1.69;
       }
-      p.xz=spin(twist)*p.xz;
+      // The belt turns against the shoulder line. Attach the neck and
+      // both upper arms to the chest, with compression through the ribs.
+      float spine=part==0||part==18?smoothstep(.98,1.415,position.y):1.;
+      p.xz=spin(mix(-.13*twist+clavicle.z,twist,spine))*p.xz;
+      if(part==0){
+        float pec=smoothstep(.02,.23,abs(position.x))*smoothstep(1.22,1.51,position.y);
+        p.z+=loc*clavicle.x*pec;
+        p.z-=loc*clavicle.w*.032*smoothstep(.04,.15,position.z)*smoothstep(1.,1.37,position.y);
+      }
       p.y-=loc*1.;
-      p.yz=spin(blend*core.x+.122*hurt+.087*trauma.y+.021*breath+.16*drive+.12*wind*float(beast)+.034*idle+.124*attack-.096*wind-.136*max(0.,-gesture.w))*p.yz;
+      float lean=balance.y*.25+balance.w*.123+.07*balance.x-.105*pace.y+blend*core.x+(1.-expression.w)*(.122*hurt+.087*trauma.y+.021*breath+.16*drive+.12*wind*float(beast)+.034*idle+.124*attack-.096*wind-.136*max(0.,-gesture.w));
+      p.yz=spin(lean*(.33+.67*spine))*p.yz;
       p.y+=loc*(1.+.009*idle);
     }
     if(age>0.&&action.y<0.){

@@ -175,24 +175,32 @@ export function score(replay: Replay, units: Fighter[]) {
                         (impacts[to] + from + Math.floor(contact * 3)) % 8
                       ];
     if (landed && hit.damage && hit.damage > 0) impacts[to]++;
-    const y = target
-      ? target.height * (landed ? [0.916, 0.674, 0.742, 0.361][region] : 0.66) +
-        target.flight * f[to * stride + 8]
-      : victim === 10
-        ? 4.7 - 2.19 * f[to * stride + 8]
-        : victim === 4
-          ? 1.95
-          : victim === 5
-            ? 1.63
-            : victim === 9
-              ? 0.83
-              : victim === 3
-                ? 1.75
-                : victim === 11
-                  ? 1.55
-                  : guarded
-                    ? 1.26
-                    : 1.07 + 0.1 * variant;
+    const classicHeight = [
+      1.87, 2.04, 1.84, 0, 3.58, 0, 1.84, 1.81, 0, 0, 0, 0, 1.83, 1.99, 1.79,
+      2.06,
+    ][victim];
+    const y =
+      hit.finish && classicHeight
+        ? classicHeight * [0.906, 0.667, 0.735, 0.34][region]
+        : target
+          ? target.height *
+              (landed ? [0.916, 0.674, 0.742, 0.361][region] : 0.66) +
+            target.flight * f[to * stride + 8]
+          : victim === 10
+            ? 4.7 - 2.19 * f[to * stride + 8]
+            : victim === 4
+              ? 1.95
+              : victim === 5
+                ? 1.63
+                : victim === 9
+                  ? 0.83
+                  : victim === 3
+                    ? 1.75
+                    : victim === 11
+                      ? 1.55
+                      : guarded
+                        ? 1.26
+                        : 1.07 + 0.1 * variant;
     const cue: Strike = {
       move,
       hit,

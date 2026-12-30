@@ -185,7 +185,15 @@ function playCue(
   }
   const spec = hero(k);
   if (hit.finish && !windup) {
-    const { impact } = finishes[hit.finish];
+    const { impact, cue } = finishes[hit.finish];
+    if (cue === "clamp" || cue === "bite")
+      play("rubble", 0.23, 0.61, 0.036, 0.19);
+    if (cue === "flurry" || cue === "volley")
+      play("thud", 0.22, 1.39, 0.067, 0.18);
+    if (cue === "web" || cue === "tether") play("bow", 0.38, 0.69, 0.014, 0.27);
+    if (cue === "storm" || cue === "quake")
+      play("blast", 0.26, 0.53, 0.15, 0.74);
+    if (cue === "cross" || cue === "claw") play("cut", 0.29, 1.53, 0.074, 0.19);
     play("thud", 0.46, 0.57, 0, 0.48);
     if (impact === "edge" || impact === "rend" || impact === "skewer") {
       play("cut", 0.45, 0.73, 0, 0.31);

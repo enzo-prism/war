@@ -56,6 +56,39 @@ export function tumble(
     frames = 66;
   const velocity = force / height;
   const points = bones.map(([x, y, z], j) => {
+    const restY = y;
+    if (release) {
+      // Seed the solver with a bent, braced figure. Rotate around the pelvis
+      // before applying velocity so the first frame retains the incoming lean.
+      const bend =
+        release.path === "crush"
+          ? 0.29
+          : release.path === "rise"
+            ? -0.14
+            : release.path === "low"
+              ? 0.19
+              : 0.06;
+      const tilt =
+        release.path === "wheel" || release.path === "orbit"
+          ? release.yaw * 0.23
+          : 0;
+      const arm = j === 3 || j === 4,
+        elbow = j === 7 || j === 8;
+      if (arm) {
+        y += 0.169;
+        z += 0.136;
+      }
+      if (elbow) {
+        y += 0.024;
+        z += 0.054;
+      }
+      if (j === 9 || j === 10) z += 0.031;
+      if (j >= 5 && j <= 6) z += x * 0.74;
+      const d = Math.max(0, y - 0.462);
+      z += Math.sin(bend) * d;
+      x += Math.sin(tilt) * d;
+      y += d * (Math.cos(bend) * Math.cos(tilt) - 1);
+    }
     y += carry.height / height;
     const speed =
       velocity * (0.54 + (y - carry.height / height) * 0.91 + random() * 0.3);
@@ -65,10 +98,23 @@ export function tumble(
     if (release) {
       const a = bearing + release.yaw;
       const spin = release.spin * (y - carry.height / height - 0.51);
-      const outward = (torn ? 2.13 : 1) * release.forward;
+      const focus =
+        release.region === 0
+          ? 0.93
+          : release.region === 3
+            ? 0.23
+            : release.region === 2
+              ? 0.74
+              : 0.64;
+      const local = Math.exp(-((restY - focus) ** 2) / 0.034);
+      const outward = (torn ? 2.13 : 0.84 + 0.44 * local) * release.forward;
       const front =
         outward * (0.7 + 0.46 * (y - carry.height / height)) + 0.21 * carry.z;
-      const side = spin + 0.22 * carry.x + release.spin * z;
+      const side =
+        spin +
+        0.22 * carry.x +
+        release.spin * z +
+        (release.region === 2 ? 0.52 * local * release.spin : 0);
       const impulse = dt / height;
       return {
         x,
@@ -116,10 +162,12 @@ export function tumble(
     .map(([a, b, stiffness]) => {
       const p = points[a],
         q = points[b];
+      const v = bones[a],
+        w = bones[b];
       return {
         p,
         q,
-        length: Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z),
+        length: Math.hypot(v[0] - w[0], v[1] - w[1], v[2] - w[2]),
         stiffness,
       };
     });

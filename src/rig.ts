@@ -122,12 +122,15 @@ export function rig(
   // Shared torso channels also drive the mechanical and animal rigs.
   vec4 movementPose=texelFetch(incidents,ivec2(10,gl_InstanceID),0);
   vec4 stancePose=texelFetch(incidents,ivec2(11,gl_InstanceID),0);
+  vec4 balance=texelFetch(incidents,ivec2(25,gl_InstanceID),0);
+  vec4 pace=texelFetch(incidents,ivec2(26,gl_InstanceID),0);
   float roll=movementPose.w*movementPose.z, pitch=movementPose.w*stancePose.x;
   float kneeLift=movementPose.w*stancePose.y;
   if(kind==5){
     float swivel=smoothstep(.46,.61,v.y);
     v.xz=turn(.23*roll*swivel)*v.xz;
     v.y+=pitch*.14*swivel*max(0.,v.z);
+    v.y+=.033*balance.y*v.z+.022*balance.z*v.x;
     v.z-=recoil*.136*smoothstep(.49,.65,v.y);
     v.y+=.016*run*sin(walk*3.)+.008*wind*smoothstep(.58,.8,v.y);
     tint=smoothstep(.36,.39,v.y)*(1.-smoothstep(.46,.49,v.y));
@@ -138,6 +141,7 @@ export function rig(
     float wing=smoothstep(.081,.23,abs(v.x))*smoothstep(.26,.55,v.y);
     v.xy=vec2(side*.09,.583)+turn(side*wing*(idle*.48-.34+.33*wind-.18*swing))*(v.xy-vec2(side*.09,.583));
     v.y+=side*roll*wing*.166;
+    v.y+=balance.z*side*.19*wing;
     v.x+=roll*.19*smoothstep(.18,.52,v.z);
     v.x+=(idle*.111+twist*.167)*smoothstep(.26,.67,-v.z);
     v.y+=smoothstep(.12,.44,v.z)*(.056*wind-.127*swing);
@@ -159,7 +163,9 @@ export function rig(
     }
     if(kind==9){
      v.y+=smoothstep(.19,.55,v.z)*(.088*wind-.073*swing);
-     v.x+=smoothstep(.52,.96,-v.z)*(idle*.17+roll*.24);
+     v.x+=smoothstep(.52,.96,-v.z)*(idle*.17+roll*.24-balance.z*.17);
+     v.y-=.094*balance.y*smoothstep(.18,.55,v.y);
+     v.yz=vec2(.53,.14)+turn((-.18*balance.x+.23*pace.w)*smoothstep(.16,.39,v.z))*(v.yz-vec2(.53,.14));
      v.xz=turn(.38*roll*smoothstep(.12,.51,v.z))*v.xz;
      v.z+=pitch*.21*limb*max(0.,side*hand);
     }
@@ -175,9 +181,9 @@ export function rig(
     vec4 rootPose=texelFetch(incidents,ivec2(11,gl_InstanceID),0);
     vec4 chestPose=texelFetch(incidents,ivec2(10,gl_InstanceID),0);
     float drive=max(0.,side*rootPose.y)*chestPose.w;
-    float knee=max(0.,cos(walk)*side)*run+1.64*drive*(1.-rootPose.z);
+    float knee=balance.y+.18*balance.x+max(0.,cos(walk)*side)*run+1.64*drive*(1.-rootPose.z);
     v.yz=vec2(.235,0.)+turn(.72*knee*(1.-smoothstep(.15,.26,v.y)))*(v.yz-vec2(.235,0.));
-    v.yz=vec2(hip,0.)+turn((-side*stride*.56-1.27*drive)*lower)*(v.yz-vec2(hip,0.));
+    v.yz=vec2(hip,0.)+turn((-side*stride*.56-1.27*drive-.38*balance.y-.07*balance.x)*lower)*(v.yz-vec2(hip,0.));
     v.y+=lower*run*.03*abs(sin(walk));
     float plant=side*(.057+.061*load)*lower*(1.-run);
     v.z+=plant;
@@ -216,6 +222,10 @@ export function rig(
     }
     v.y-=smoothstep(.25,.73,v.y)*max(0.,-gesture.w)*.024;
     v.y+=idle*.005*smoothstep(.5,.81,v.y);
+    float ribs=smoothstep(.31,.65,restPose.y);
+    v.y-=.037*ribs*balance.y;
+    v.x-=.026*ribs*balance.z;
+    v.z+=.031*ribs*balance.w;
     tint=.69*arm*(1.-smoothstep(.053,.079,abs(v.y-.697)));
   }
   // Keep equipment extending beyond a hand in its grip's local frame.

@@ -43,6 +43,21 @@ test("all 89 unit types have multiple finish options and all finishers are reach
     }
   }
   assert.ok(executions > 0.9 * deaths);
+  // Target rare outcomes with their actual owners, including mirror duels.
+  // The archer rarely survives against the twelve benchmark opponents.
+  for (const [k, deck] of finishDecks.entries()) {
+    if (deck.every((id) => found.has(id))) continue;
+    for (
+      let seed = 1;
+      seed <= 48 && deck.some((id) => !found.has(id));
+      seed++
+    ) {
+      for (const enemy of [k, 7, 1, 14]) {
+        const { sheet } = duel(k, enemy, seed);
+        for (const a of sheet.executions) found.add(a.hit.finish!);
+      }
+    }
+  }
   assert.deepEqual(
     Object.keys(finishes).filter((k) => !found.has(k)),
     [],

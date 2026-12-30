@@ -1,5 +1,7 @@
 import { sampleForm, timing } from "./formPose";
 import { finishAt, finishMotion, writeFinish } from "./finishPose";
+import { locomotion } from "./footwork";
+import { alignBody, articulate } from "./articulation";
 import { reach } from "./reach";
 import { balance, combination } from "./sequence";
 import { weaponState } from "./weaponState";
@@ -457,7 +459,7 @@ export function stance(
     else if (incoming.move.tactic === "hook") base.rotation.x += 0.22 * recoil;
     else if (incoming.region === 0) base.rotation.x -= 0.17 * recoil;
   }
-  if (!dead && !pair && k >= 77) {
+  if (!dead && !pair && !finish && k >= 77) {
     const cast = active?.hit.signature ? attack : 0;
     if (k === 85) base.position.y += 0.83 * attack + 0.22 * wind;
     if (k === 80 || k === 82)
@@ -631,6 +633,32 @@ export function stance(
     base.rotation.x += local.pitch * stiff;
     base.rotation.z += local.roll * stiff;
     base.rotation.y += local.yaw;
+    if (
+      victim &&
+      !dead &&
+      (spec || [0, 1, 2, 4, 6, 7, 12, 13, 14, 15].includes(k))
+    ) {
+      // Converge on the simulated point at contact. Don't carry a running
+      // bob, sideways dodge or outgoing lunge through the opponent's hand.
+      const lock = ease(0.61, 0.989, p) * w;
+      base.position.lerp(
+        new T.Vector3(
+          x,
+          extra + (spec?.flight ?? 0) * flight + (a.hit.liftAtDeath ?? 0),
+          z,
+        ),
+        lock,
+      );
+      base.rotation.x *= 1 - 0.85 * lock;
+      base.rotation.z *= 1 - 0.91 * lock;
+      if (slash || k === 1) {
+        // The guard opens away from the incoming hand.
+        grip.x -= 0.23 * lock;
+        grip.z -= 0.21 * lock;
+        grip.roll += 1.08 * lock;
+        grip.pitch -= 0.46 * lock;
+      }
+    }
     if (!victim) {
       // The pounce already has a leap in its attack cycle. Let the front
       // paws drop through the chest as the jaws close.
@@ -686,6 +714,16 @@ export function stance(
           base.position.x += (dx * pull) / len;
           base.position.z += (dz * pull) / len;
         }
+      }
+      if (spec && frame && next && types[k].range < 5) {
+        const j = a.hit.to * stride;
+        alignBody(
+          base,
+          finish,
+          height,
+          frame[j] + (next[j] - frame[j]) * alpha,
+          frame[j + 1] + (next[j + 1] - frame[j + 1]) * alpha,
+        );
       }
       if (slash || k === 1) {
         const load = cock * (1 - snap),
@@ -761,6 +799,8 @@ export function stance(
     dead,
     death,
     floor,
+    finish,
+    inExchange: !!pair,
     paired: [gripWeight, hoist, flail, brace],
     walk,
     moving: pair ? 0 : moving,
@@ -1043,6 +1083,8 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
       for (const [slot, i] of ids.entries()) {
         const {
           floor,
+          finish,
+          inExchange,
           paired,
           x,
           z,
@@ -1070,7 +1112,51 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         if (!dead) total[side]++;
         if (!body) continue;
         const spec = hero(k);
-        if (spec && !dead && incidents && sheet && k < 77) {
+        if (!dead && incidents && replay && !inExchange) {
+          const row = incidents.image.data as unknown as Float32Array;
+          const shift = locomotion(
+            replay,
+            i,
+            k,
+            time,
+            walk,
+            base.rotation.y,
+            Math.max(
+              finish?.w ?? 0,
+              attack,
+              wind,
+              follow,
+              row[slot * width * 4 + 43],
+            ),
+            row,
+            slot * width * 4,
+          );
+          if (spec) {
+            base.position.y -= spec.height * 0.113 * shift.tuck;
+            base.rotation.z -= shift.bank * (0.072 + 0.19 * shift.air);
+            base.updateMatrix();
+          }
+        }
+        if (spec && !dead && incidents && replay && !inExchange) {
+          articulate(
+            base,
+            k,
+            finish,
+            time,
+            replay,
+            incidents.image.data as unknown as Float32Array,
+            slot * width * 4,
+            floor,
+            moving,
+            flight,
+            walk,
+            reaction,
+            wind,
+            attack,
+            follow,
+          );
+        }
+        if (spec && !finish && !dead && incidents && sheet && k < 77) {
           const hit = actionAt(sheet, i, time);
           if (hit && !hit.hit.finish)
             reach(
@@ -1114,7 +1200,11 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         }
         if (!portrait) {
           const radius = types[k].r;
-          pivot.position.set(x, floor + 0.013, z);
+          pivot.position.set(
+            dead ? x : base.position.x,
+            floor + 0.013,
+            dead ? z : base.position.z,
+          );
           pivot.rotation.set(0, base.rotation.y, 0);
           const size = (dead ? 2 : 1.47) * radius;
           pivot.scale.set(
@@ -1128,7 +1218,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         }
         if (!dead && !portrait) {
           const circle = circles[side];
-          pivot.position.set(x, floor + 0.06, z);
+          pivot.position.set(base.position.x, floor + 0.06, base.position.z);
           pivot.rotation.set(0, 0, 0, "XYZ");
           pivot.scale.setScalar(types[k].r * (k === 10 ? 0.56 : 1.03));
           pivot.updateMatrix();

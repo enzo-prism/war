@@ -1,10 +1,10 @@
-import { finishes } from "./finish";
+import { finishes, personal, options } from "./finish";
 import { signature } from "./powers";
 import { beats, labels } from "./clash";
 import { weaponState } from "./weaponState";
 import { arsenal, tactics } from "./techniques";
 import { ease, score, actionAt, reactionAt, type Strike } from "./motion";
-import { matchup } from "./affinity";
+import { matchup, profiles } from "./affinity";
 import { faction, factions, hero } from "./cast";
 import "@fontsource/anton/latin-400.css";
 import "@fontsource/barlow/latin-600.css";
@@ -405,7 +405,18 @@ function arena() {
         special = hero(k);
       const sig = signature(k);
       reports[i].innerHTML =
-        `<img src="/u${k}-${i}.webp" alt=""><small>${unit.hp} HP · ${unit.power} DMG · ${unit.range} m reach</small><b>${special?.skill ?? unit.name}</b><p>${unit.role}</p>${sig ? "<b>" + sig.name + "</b><p>" + sig.note + "</p>" : ""}<details class="moves"><summary>Combat moves (3)</summary>${arsenal[k].map((m) => `<b>${m.name}</b><p>${tactics[m.tactic]}</p>`).join("")}</details><em>${rule.reason || "Base interval " + unit.period + "s"}</em>`;
+        `<img src="/u${k}-${i}.webp" alt=""><small>${unit.hp} HP · ${unit.power} DMG · ${unit.range} m reach</small><b>${special?.skill ?? unit.name}</b><p>${unit.role}</p>${sig ? "<b>" + sig.name + "</b><p>" + sig.note + "</p>" : ""}<details class="moves"><summary>Combat moves (3)</summary>${arsenal[k].map((m) => `<b>${m.name}</b><p>${tactics[m.tactic]}</p>`).join("")}</details><details class="moves"><summary>Finishers (${options(k, enemy, 0).length})</summary>${options(
+          k,
+          enemy,
+          0,
+        )
+          .map(
+            (id) =>
+              `<b>${finishes[id].name}</b><p>${personal(profiles[k].id).includes(id) ? "Exclusive · " : ""}${finishes[id].impact} · ${["head", "body", "shoulder", "leg"][finishes[id].region]}</p>`,
+          )
+          .join(
+            "",
+          )}</details><em>${rule.reason || "Base interval " + unit.period + "s"}</em>`;
     }
   }
   for (const i of [0, 1])

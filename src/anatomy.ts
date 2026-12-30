@@ -36,8 +36,26 @@ export function torso(
     const p = profile[h - 1],
       q = profile[h],
       u = (y - p[0]) / (q[0] - p[0]);
-    const rx = p[1] * (1 - u) + q[1] * u,
-      rz = p[2] * (1 - u) + q[2] * u;
+    // Cubic Hermite cross sections with limited slopes avoid sharp bands
+    // at the clavicles, floating ribs, waist and iliac crest.
+    const section = (k: number) => {
+      const slope = (i: number) => {
+        if (i === 0 || i === profile.length - 1) return 0;
+        const v = profile[i],
+          left = profile[i - 1],
+          right = profile[i + 1];
+        const a = (v[k] - left[k]) / (v[0] - left[0]),
+          b = (right[k] - v[k]) / (right[0] - v[0]);
+        return a * b <= 0 ? 0 : (2 * a * b) / (a + b);
+      };
+      return (
+        p[k] +
+        (q[k] - p[k]) * u * u * (3 - 2 * u) +
+        (q[0] - p[0]) * u * (1 - u) * ((1 - u) * slope(h - 1) - u * slope(h))
+      );
+    };
+    const rx = section(1),
+      rz = section(2);
     for (let i = 0; i < count; i++) {
       const a = (i * Math.PI * 2) / count,
         s = Math.sin(a),
@@ -87,6 +105,7 @@ export function fist(g: Form, c: string, x: number, size: number) {
     [0.908, 0.05 * size, 0.05 * size, x],
   ]);
   for (let j = 0; j < 4; j++) {
+    const fingerStart = g.detail.length;
     const z = (1.5 - j) * 0.032 * size + 0.011,
       y = 0.822 + 0.006 * j;
     const r = (0.022 - 0.001 * j) * size;
@@ -107,6 +126,14 @@ export function fist(g: Form, c: string, x: number, size: number) {
       r * 0.93,
     );
     g.egg(c, x - s * 0.028 * size, y - 0.036, z, r, r, r);
+    // Encode flexor pivots on the fingers only. The palm, wrist and weapon
+    // remain rigid while the knuckles uncurl in a grab or a cast.
+    for (let i = fingerStart; i < g.detail.length; i += 4) {
+      g.detail[i] = -1 - j;
+      g.detail[i + 1] = x + s * 0.041 * size;
+      g.detail[i + 2] = y;
+      g.detail[i + 3] = z;
+    }
     if (!g.distant) {
       g.rod(
         c,

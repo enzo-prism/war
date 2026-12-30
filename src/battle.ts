@@ -1,4 +1,9 @@
-import { chooseFinish, releasePhysics, type Finish } from "./finish.ts";
+import {
+  liftFor,
+  chooseFinish,
+  releasePhysics,
+  type Finish,
+} from "./finish.ts";
 import { type Breakage, destruction, outposts } from "./destruction.ts";
 import { combination, grounds } from "./sequence.ts";
 import { arsenal, chooseForm, resolveForm } from "./techniques.ts";
@@ -1647,14 +1652,8 @@ export function simulate(units: Fighter[], seed: number): Replay {
           !a.profile.heavy &&
           !a.profile.cyber
         ) {
-          if (hit.finish === "force") hit.liftAtDeath = 1.86;
-          if (
-            hit.finish === "break" ||
-            hit.finish === "drain" ||
-            hit.finish === "rip"
-          )
-            hit.liftAtDeath = 0.51;
-          if (hit.finish === "web") hit.liftAtDeath = 0.84;
+          const lift = liftFor(hit.finish);
+          if (lift) hit.liftAtDeath = lift;
         }
         kills[attacker.i]++;
         if (humanoid(a.kind)) {
