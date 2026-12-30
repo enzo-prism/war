@@ -445,11 +445,15 @@ export function ruins(scene: T.Scene, idx: number, units: Fighter[]) {
           (vx * vx + vz * vz + 0.001);
         const blocked =
           !w &&
-          u > 0.02 &&
-          u < 1.1 &&
-          target.y + (eye.y - target.y) * u < s.h + 1.25 &&
-          Math.hypot(target.x + vx * u - s.x, target.z + vz * u - s.z) <
-            s.r + 1.13;
+          // The dolly can start inside a corner even when the centre
+          // of the ruin projects behind the eye.
+          ((eye.y < s.h + 1.25 &&
+            Math.hypot(s.x - eye.x, s.z - eye.z) < s.r + 1.36) ||
+            (u > 0.02 &&
+              u < 1.1 &&
+              target.y + (eye.y - target.y) * u < s.h + 1.25 &&
+              Math.hypot(target.x + vx * u - s.x, target.z + vz * u - s.z) <
+                s.r + 1.13));
         const lines = [] as { x: number; y: number; z: number; mag: number }[];
         if (w && actors && w.victim !== undefined)
           for (const id of [w.from, w.victim]) {

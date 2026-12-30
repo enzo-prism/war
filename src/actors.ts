@@ -713,6 +713,24 @@ export function stance(
             (0.48 * catchBeat * (1 - cock) + ease(0.66, 0.97, p) * (1 - exit));
           base.position.x += (dx * pull) / len;
           base.position.z += (dz * pull) / len;
+          if (k === 9 && info.cue === "bite") {
+            // Use the muzzle, not the bounding circle, as the anchor. The
+            // low bite folds the neck before the body turns to drag away.
+            const lowBite = info.region === 3;
+            const bite =
+              ease(0.59, 0.94, p) * (1 - ease(0.027, 0.214, finish.dt)) * w;
+            const lunge = bite * (lowBite ? 0.185 : 0.31);
+            base.position.x += (lunge * dx) / len;
+            base.position.z += (lunge * dz) / len;
+            const angle = Math.atan2(dx, dz) - base.rotation.y;
+            base.rotation.y +=
+              Math.atan2(Math.sin(angle), Math.cos(angle)) * bite;
+            base.rotation.x +=
+              ((lowBite ? 0.25 : 0.02) - base.rotation.x) * bite;
+            base.position.y +=
+              (Math.max(0.018, Math.min(0.86, a.y - 0.89)) - base.position.y) *
+              bite;
+          }
         }
       }
       if (spec && frame && next && types[k].range < 5) {
