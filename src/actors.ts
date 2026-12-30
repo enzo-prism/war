@@ -1,3 +1,5 @@
+import { reach } from "./reach";
+import { balance, combination } from "./sequence";
 import { weaponState } from "./weaponState";
 import { sampleFight } from "./choreography";
 import { injuries, record, width } from "./damage";
@@ -277,7 +279,28 @@ export function stance(
     const swing = Math.sin(p * Math.PI);
     const drop = ease(0, 0.31, letGo) * (1 - ease(0.69, 1, letGo));
     const punch = air ? ease(0.36, 0.52, p) * (1 - ease(0.54, 0.65, p)) : 0;
-    if (footwork(pair.kind)) {
+    if (combination(pair.kind)) {
+      const body = balance(pair, (time - pair.start) * hz, i);
+      const a = lock * fade;
+      base.rotation.set(
+        base.rotation.x * (1 - a) + body.spin + body.pitch * a,
+        yaw,
+        body.roll * a,
+        "YXZ",
+      );
+      const centre = new T.Vector3(0, height * 0.52, 0);
+      const offset = centre
+        .clone()
+        .sub(centre.applyQuaternion(base.quaternion));
+      base.position.lerp(
+        new T.Vector3(x, extra - body.dip * height, z).add(offset),
+        a,
+      );
+      if (!spec) {
+        gripWeight = carrier ? hold : 0;
+        flail = tossed ? letGo * fade : 0;
+      }
+    } else if (footwork(pair.kind)) {
       const duck =
         (pair.kind === "draw" && carrier) || (pair.kind === "bind" && k === 87)
           ? 0.245 * ease(0.26, 0.59, p) * (1 - ease(0.74, 1, p))
@@ -629,6 +652,13 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
               (p) => p.start <= time && time < (p.abort ?? p.end + 0.19),
             );
             if (e) {
+              if (k === 37 && i === e.from && e.kind === "rake") {
+                // One braced fist, one delayed blade. Both hands open
+                // before the crosscut, then keep the normal extended pose.
+                const tick = (time - e.start) * hz;
+                data[off + 48] = ease(0, 2, tick) * (1 - ease(6, 9, tick));
+                data[off + 49] = e.hand;
+              }
               const other = units[e.to].kind;
               sampleFight(
                 e,
@@ -683,6 +713,19 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         if (!dead) total[side]++;
         if (!body) continue;
         const spec = hero(k);
+        if (spec && !dead && incidents && sheet && k < 77) {
+          const hit = actionAt(sheet, i, time);
+          if (hit)
+            reach(
+              base,
+              spec.height,
+              spec.build,
+              hit,
+              time,
+              incidents.image.data as unknown as Float32Array,
+              slot * width * 4,
+            );
+        }
         if (spec && camera) {
           bound.center.set(x, base.position.y + spec.height * 0.53, z);
           bound.radius = spec.height * (dead ? 3.5 : 1.39) + 1.8;

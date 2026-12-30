@@ -1,3 +1,4 @@
+import { wakes } from "./wakes";
 import { scatter } from "./outposts";
 import { ruins } from "./ruins";
 import { hero } from "./cast";
@@ -133,6 +134,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
   let biome = initialMap,
     buildings = ruins(scene, biome, units),
     objects = scatter(scene, units, biome);
+  const slipstream = wakes(scene, camera);
   const updateFx = effects(scene, camera);
   const keys = new Set<string>(),
     dir = new T.Vector3();
@@ -143,7 +145,9 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
   window.addEventListener("blur", () => keys.clear());
   let rail: ReturnType<typeof direct> | undefined;
   const auto = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
-  function cinema(replay?: Replay) {
+  let featured: Replay["exchanges"][number] | undefined;
+  function cinema(replay?: Replay, selected?: Replay["exchanges"][number]) {
+    featured = selected;
     if (!replay) {
       rail = undefined;
       return;
@@ -155,6 +159,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
       camera.position,
       controls.target,
       camera.aspect,
+      selected,
     );
   }
   controls.addEventListener("start", () => {
@@ -302,6 +307,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     if (!rendered) home();
+    else if (rail) cinema(rendered, featured);
   }
   window.addEventListener("resize", resize);
   resize();
@@ -361,6 +367,11 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     }
     const totals = actors.pose(time, replay, camera);
     updateFx(time, replay, units, biome);
+    slipstream(time, replay, units);
+    lens.shock(
+      time,
+      replay && auto() ? score(replay, units).events : undefined,
+    );
     terrain.animate(time, replay);
     buildings.update(time, replay, camera, controls.target);
     objects.update(time, replay, camera, controls.target);

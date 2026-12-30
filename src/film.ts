@@ -1,3 +1,4 @@
+import type { Strike } from "./motion";
 import * as T from "three";
 
 // One linear HDR scene, a reduced highlight buffer, and a single display
@@ -21,6 +22,8 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
   const px = new T.Vector2(),
     scene = new T.Scene(),
     lens = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const pulse = { value: new T.Vector4() },
+    hit = new T.Vector3();
   const shader = (code: string) =>
     new T.ShaderMaterial({
       uniforms: {
@@ -32,6 +35,7 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
         focus,
         biome,
         sunUV,
+        pulse,
         near: { value: camera.near },
         far: { value: camera.far },
       },
@@ -83,6 +87,8 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
   gl_FragColor=vec4(glow,scatter);
  }`);
   const finish = shader(`
+ uniform vec4 pulse;
+ vec2 at;
  float distanceAt(vec2 p){return (near*far)/(far-texture2D(zBuf,p).r*(far-near));}
  vec3 sampleAt(vec2 p){return texture2D(frame,p).rgb;}
  // Golden-angle aperture. Discard samples in front of the focus plane
@@ -94,7 +100,7 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
    float total=1.;
    vec2 v=vec2(.71,.704);
    for(int i=0;i<14;i++){
-     vec2 uv=st+v*pixel*coc*sqrt((float(i)+.5)/14.);
+     vec2 uv=at+v*pixel*coc*sqrt((float(i)+.5)/14.);
      float z=distanceAt(uv);
      float w=smoothstep(focus*1.03,focus*1.56,z);
      sum+=sampleAt(uv)*w;total+=w;
@@ -106,19 +112,33 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
  // Compare depth slopes on opposite sides so a flat tilted plane
  // doesn't darken itself, and reject unrelated foreground silhouettes.
  float horizon(vec2 offset,float d,float r){
-  float h=d-distanceAt(st+offset);
+  float h=d-distanceAt(at+offset);
   return h*inversesqrt(r*r+h*h)*(1.-smoothstep(.36,1.6,abs(h)));
  }
  void main(){
-  vec3 c=sampleAt(st);
+  // Bend only the narrow pressure front. Keep the point of contact
+  // sharp and use the same displaced UV for depth, color and occlusion.
+  vec2 aspect=vec2(pixel.y/pixel.x,1.);
+  vec2 deltaUV=(st-pulse.xy)*aspect;
+  float radius=length(deltaUV);
+  float q=(radius-(.018+.37*pulse.z))/.041;
+  float pressure=pulse.w*exp(-q*q)*pow(1.-pulse.z,2.);
+  vec2 radial=deltaUV/max(.008,radius)/aspect;
+  at=st+radial*pressure*.012;
+  vec3 c=sampleAt(at);
   vec2 dx=vec2(pixel.x,0.),dy=vec2(0.,pixel.y);
-  vec3 a=sampleAt(st-dx),b=sampleAt(st+dx),e=sampleAt(st-dy),f=sampleAt(st+dy);
+  vec3 a=sampleAt(at-dx),b=sampleAt(at+dx),e=sampleAt(at-dy),f=sampleAt(at+dy);
   float h=abs(luma(a-b)),v=abs(luma(e-f));
   if(max(h,v)>.037){
     vec2 along=normalize(vec2(luma(e-f),luma(b-a)))*pixel;
-    c=mix(c,.5*(sampleAt(st+along*.84)+sampleAt(st-along*.84)),.66);
+    c=mix(c,.5*(sampleAt(at+along*.84)+sampleAt(at-along*.84)),.66);
   }
-  float d=distanceAt(st);
+  if(pressure>.012){
+    c.r=mix(c.r,sampleAt(at+.004*radial).r,pressure);
+    c.b=mix(c.b,sampleAt(at-.004*radial).b,pressure);
+    c+=vec3(.094,.07,.046)*pressure;
+  }
+  float d=distanceAt(at);
   c=lensBlur(c,d);
   if(d<85.){
    float ao=0.;
@@ -132,7 +152,7 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
    }
    c*=max(.37,1.-ao*.154);
   }
-  vec4 haze=texture2D(mist,st);
+  vec4 haze=texture2D(mist,at);
   vec3 glow=haze.rgb;
   vec2 screen=st-.5;
   vec3 solar=biome<.5?vec3(1.,.62,.32):biome<1.5?vec3(.87,.91,1.):vec3(1.,.79,.39);
@@ -175,6 +195,39 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
         Math.sqrt(2820000 / (innerWidth * innerHeight)),
       );
       resolution(limit);
+    },
+    shock(t: number, events?: Strike[]) {
+      const u = pulse.value.set(0, 0, 0, 0);
+      if (!events) return;
+      camera.updateMatrixWorld();
+      let best = 0;
+      for (const e of events) {
+        if (e.hit.launch > t) break;
+        const age = t - e.contact;
+        if (
+          age < 0 ||
+          age > 0.31 ||
+          !e.primary ||
+          !e.landed ||
+          (!e.hit.technique && e.strength < 0.8)
+        )
+          continue;
+        hit.set(e.x, e.y, e.z);
+        const d = hit.distanceTo(camera.position);
+        if (d > 23) continue;
+        hit.project(camera);
+        if (Math.abs(hit.x) > 1 || Math.abs(hit.y) > 1 || Math.abs(hit.z) > 1)
+          continue;
+        const power = Math.min(
+          1,
+          (0.22 + 0.84 * e.strength) *
+            Math.min(1, 7 / d) *
+            (e.hit.technique ? 1 : 0.47),
+        );
+        if (power * (0.31 - age) <= best) continue;
+        best = power * (0.31 - age);
+        u.set(hit.x * 0.5 + 0.5, hit.y * 0.5 + 0.5, age / 0.31, power);
+      }
     },
     draw(s: T.Scene, dt: number, distance: number, map: number) {
       focus.value = distance;

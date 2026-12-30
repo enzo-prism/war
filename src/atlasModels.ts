@@ -232,7 +232,8 @@ export function atlasModel(k: number, distant = false) {
     const hand = id === "diana" ? skin : glove;
     const fist = (giant ? 1.35 : 1) * bulk;
     drawFist(g, hand, x, fist);
-    if (is("logan panther"))
+    if (is("logan panther")) {
+      const first = g.detail.length;
       for (let j = -1; j <= 1; j++)
         g.rod(
           S,
@@ -245,6 +246,9 @@ export function atlasModel(k: number, distant = false) {
           id === "logan" ? 0.014 : 0.008,
           0.0005,
         );
+      if (id === "logan")
+        for (let j = first; j < g.detail.length; j += 4) g.detail[j] = 15;
+    }
     if (id === "steve" && s > 0) {
       for (const [i, c] of [R, W, R, B].entries())
         g.egg(

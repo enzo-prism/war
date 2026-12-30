@@ -1,3 +1,4 @@
+import { combination, sequence } from "./sequence.ts";
 import { profiles } from "./affinity.ts";
 import { hero } from "./cast.ts";
 import type { Fighter } from "./battle.ts";
@@ -51,6 +52,18 @@ export type Wreck = {
 };
 export type Dent = { time: number; x: number; z: number; r: number };
 export type Move =
+  | "relay"
+  | "pincer"
+  | "rescue"
+  | "comet"
+  | "bridge"
+  | "blitz"
+  | "blink"
+  | "rake"
+  | "reap"
+  | "flip"
+  | "clinch"
+  | "tackle"
   | "draw"
   | "wheel"
   | "bind"
@@ -70,6 +83,18 @@ export type Move =
   | "riposte"
   | "reversal";
 export const labels = {
+  relay: "Return to sender",
+  pincer: "High & low",
+  rescue: "Break the hold",
+  comet: "Orbital spike",
+  bridge: "Bridge suplex",
+  blitz: "Slipstream",
+  blink: "Vanishing act",
+  rake: "Under the guard",
+  reap: "Leg scythe",
+  flip: "Axe somersault",
+  clinch: "Clinch barrage",
+  tackle: "Running tackle",
   draw: "Broken cadence",
   wheel: "Step-through kick",
   bind: "Turn the bind",
@@ -90,6 +115,7 @@ export const labels = {
   reversal: "Midair reversal",
 };
 export type Exchange = {
+  partner?: { i: number; x: number; z: number; y: number };
   from: number;
   to: number;
   kind: Move;
@@ -126,7 +152,9 @@ const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
 const delta = (a: number, b: number) =>
   Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const canGrab = new Set(
-  "4 8 gda rogue peter immortal prime grim hank arthur".split(" "),
+  "4 8 9 0 1 13 14 15 logan panther kurt flash dark shayera wade slade rogue peter immortal prime grim hank arthur".split(
+    " ",
+  ),
 );
 const duelist = new Set(
   "0 13 14 15 logan panther steve bruce diana anissa thragg widow arcee kurt flash spidey dark shayera hank".split(
@@ -154,6 +182,26 @@ export function parry(k: number, source: number) {
 export function grapple(a: Body, b: Body) {
   const p = a.profile,
     q = b.profile;
+  if (
+    [
+      "0",
+      "1",
+      "9",
+      "13",
+      "14",
+      "15",
+      "logan",
+      "panther",
+      "kurt",
+      "flash",
+      "dark",
+      "shayera",
+      "wade",
+      "slade",
+    ].includes(p.id) &&
+    (b.stat.range >= 5 || b.stat.r > a.stat.r * 1.65)
+  )
+    return false;
   if (
     p.blade &&
     q.blade &&
@@ -255,6 +303,38 @@ export function plan(
     if (id === "logan" && b.profile.id === "wade" && previous !== "bind")
       kind = "bind";
   }
+  const nimble = ["panther", "hank", "dark", "14", "ahsoka", "wade", "yoda"];
+  const close =
+    !b.profile.cyber && b.stat.r <= a.stat.r * 1.65 && b.stat.range < 5;
+  if (!counter && close && id !== "nolan") {
+    if (id === "flash") kind = previous === "blitz" ? "flip" : "blitz";
+    else if (id === "kurt") kind = previous === "blink" ? "reap" : "blink";
+    else if (id === "logan" && (b.kind < 77 || previous === "bind"))
+      kind = "rake";
+    else if (a.kind >= 77 && b.profile.blade) {
+      if (round > 1 && roll < 0.58)
+        kind = nimble.includes(id) ? "flip" : "reap";
+    } else if (nimble.includes(id))
+      kind = previous === "flip" ? "reap" : "flip";
+    else if (["0", "1", "13", "15", "slade"].includes(id))
+      kind = previous === "reap" ? "clinch" : "reap";
+    else if (id === "9" || id === "8" || (id === "4" && round % 2 === 0))
+      kind = "tackle";
+    else if (
+      ["peter", "hulk", "allen", "conquest", "gda", "beast"].includes(id) &&
+      (round >= 2 || (round === 0 && roll < 0.26 && id !== "beast"))
+    )
+      kind = previous === "bridge" ? "tackle" : "bridge";
+    else if (
+      a.profile.flyer &&
+      (["kara", "diana", "thor", "anissa", "rogue", "shayera"].includes(id) ||
+        round >= 2) &&
+      kind !== "reversal"
+    )
+      kind = previous === "comet" ? "clinch" : "comet";
+    else if (round >= 2 && !a.profile.cyber)
+      kind = previous === "clinch" ? "tackle" : "clinch";
+  }
   const hand = roll < 0.5 ? -1 : 1;
   const reach = Math.max(0.74, a.stat.r * 0.96 + b.stat.r * 0.79);
   let yaw = angle + hand * 0.39,
@@ -275,6 +355,7 @@ export function plan(
     });
   }
   if (site < 0 && Math.hypot(a.x, a.z) > 8) yaw = Math.atan2(-a.x, -a.z);
+  if (combination(kind)) yaw = angle;
   if (kind === "check" || kind === "rebound") distance = reach + 3.6;
   if (kind === "slam" || kind === "crusher") distance = reach + 0.72;
   if (kind === "reversal") distance = reach + 2.16;
@@ -304,6 +385,18 @@ export function plan(
   };
 }
 export const lengths: Record<Move, number> = {
+  relay: 34,
+  pincer: 26,
+  rescue: 25,
+  comet: 31,
+  bridge: 20,
+  blitz: 23,
+  blink: 23,
+  rake: 23,
+  reap: 20,
+  flip: 23,
+  clinch: 25,
+  tackle: 22,
   draw: 25,
   wheel: 24,
   bind: 21,
@@ -324,6 +417,18 @@ export const lengths: Record<Move, number> = {
   sweep: 22,
 };
 const releases: Record<Move, number> = {
+  relay: 26 / 34,
+  pincer: 20 / 26,
+  rescue: 18 / 25,
+  comet: 23 / 31,
+  bridge: 14 / 20,
+  blitz: 17 / 23,
+  blink: 17 / 23,
+  rake: 17 / 23,
+  reap: 14 / 20,
+  flip: 17 / 23,
+  clinch: 19 / 25,
+  tackle: 15 / 22,
   draw: 0.78,
   wheel: 0.7,
   bind: 0.72,
@@ -346,7 +451,13 @@ const releases: Record<Move, number> = {
 export const airborne = (kind: Move) =>
   ["dive", "reversal", "flurry", "rush", "catch"].includes(kind);
 export const releaseAt = (kind: Move) => releases[kind];
-type Beat = { tick: number; mult: number; reverse?: boolean; name: string };
+type Beat = {
+  helper?: boolean;
+  tick: number;
+  mult: number;
+  reverse?: boolean;
+  name: string;
+};
 export const footwork = (kind: Move) =>
   kind === "wheel" ||
   kind === "draw" ||
@@ -355,6 +466,70 @@ export const footwork = (kind: Move) =>
   kind === "vault" ||
   kind === "yield";
 export const beats: Partial<Record<Move, Beat[]>> = {
+  relay: [
+    { tick: 6, mult: 0.19, name: "Rising feed" },
+    { tick: 16, mult: 0.31, name: "Air return", helper: true },
+    { tick: 26, mult: 0.39, name: "Jump spike" },
+  ],
+  pincer: [
+    { tick: 6, mult: 0.15, name: "Collar trap" },
+    { tick: 13, mult: 0.26, name: "Outside sweep", helper: true },
+    { tick: 20, mult: 0.46, name: "Crossfire elbow" },
+  ],
+  rescue: [
+    { tick: 6, mult: 0.14, name: "Body lock" },
+    {
+      tick: 12,
+      mult: 0.24,
+      name: "Blindside save",
+      reverse: true,
+      helper: true,
+    },
+    { tick: 18, mult: 0.45, name: "Breakout kick", reverse: true },
+  ],
+  comet: [
+    { tick: 6, mult: 0.21, name: "Launch hook" },
+    { tick: 15, mult: 0.12, name: "Air check", reverse: true },
+    { tick: 23, mult: 0.42, name: "Heel drop" },
+  ],
+  bridge: [
+    { tick: 6, mult: 0.13, name: "Waist lock" },
+    { tick: 12, mult: 0.23, name: "Lift & arch" },
+  ],
+  blitz: [
+    { tick: 4, mult: 0.21, name: "First pass" },
+    { tick: 10, mult: 0.24, name: "Backhand pass" },
+    { tick: 17, mult: 0.46, name: "Lightning rush" },
+  ],
+  blink: [
+    { tick: 4, mult: 0.14, name: "Decoy jab" },
+    { tick: 10, mult: 0.3, name: "Blind spot" },
+    { tick: 17, mult: 0.37, name: "Phase kick" },
+  ],
+  rake: [
+    { tick: 5, mult: 0.1, name: "High parry", reverse: true },
+    { tick: 11, mult: 0.34, name: "Rising rake" },
+    { tick: 17, mult: 0.47, name: "Cross rake" },
+  ],
+  reap: [
+    { tick: 5, mult: 0.11, name: "Wrist check", reverse: true },
+    { tick: 10, mult: 0.2, name: "Leg hook" },
+    { tick: 14, mult: 0.22, name: "Turning sweep" },
+  ],
+  flip: [
+    { tick: 5, mult: 0.15, name: "Palm lift" },
+    { tick: 17, mult: 0.58, name: "Somersault kick" },
+  ],
+  clinch: [
+    { tick: 5, mult: 0.15, name: "Short elbow" },
+    { tick: 10, mult: 0.24, name: "Knee drive" },
+    { tick: 14, mult: 0.15, name: "Hook reply", reverse: true },
+    { tick: 19, mult: 0.42, name: "Headbutt" },
+  ],
+  tackle: [
+    { tick: 6, mult: 0.18, name: "Body check" },
+    { tick: 15, mult: 0.28, name: "Shoulder drive" },
+  ],
   draw: [
     { tick: 6, mult: 0.12, reverse: true, name: "Flat catch" },
     { tick: 19, mult: 0.44, name: "Low crosscut" },
@@ -415,6 +590,7 @@ export const beats: Partial<Record<Move, Beat[]>> = {
 export function stage(e: Exchange, t: number) {
   const p = clamp((t - e.start) / (e.end - e.start)),
     r = releaseAt(e.kind);
+  if (combination(e.kind)) return sequence(e, p, r, lengths[e.kind]);
   // A bind keeps boots planted, unlike the ballistic trajectory of a throw.
   if (footwork(e.kind)) {
     const lock = smooth(p / 0.22),

@@ -106,16 +106,19 @@ export function score(replay: Replay, units: Fighter[]) {
     const target = hero(victim);
     // Share the contact point between particles, flinches and the wound map.
     const label = hit.combo ?? "";
-    const region =
-      hit.event === "Deflected" ||
-      label === "Returned bolt" ||
-      /bind|catch|guard|trap/i.test(label)
+    const region = /leg hook|outside sweep|turning sweep/i.test(label)
+      ? 3
+      : hit.event === "Deflected" ||
+          label === "Returned bolt" ||
+          /bind|catch|guard|trap/i.test(label)
         ? 1
-        : /hook|jaw|chin|Sky strike|Break hold|uppercut|cross|hammer/i.test(
+        : /headbutt|jump spike|heel drop|somersault|rising rake|hook|jaw|chin|Sky strike|Break hold|uppercut|cross|hammer/i.test(
               label,
             )
           ? 0
-          : /rib|drive|body|burst|launcher|slingshot/i.test(label)
+          : /kick|rush|pass|feed|rake|rib|drive|body|burst|launcher|slingshot/i.test(
+                label,
+              )
             ? 1
             : /wrist|collar|forearm|shoulder/i.test(label) ||
                 hit.technique === "landing"
@@ -194,6 +197,7 @@ export function score(replay: Replay, units: Fighter[]) {
   for (const e of replay.exchanges) {
     pairs[e.from].push(e);
     pairs[e.to].push(e);
+    if (e.partner) pairs[e.partner.i].push(e);
   }
   const result = { out, incoming, events, pairs };
   library.set(replay, result);

@@ -4,6 +4,17 @@
 
 A two-army 3D battle simulator for the browser. Send a Spartan phalanx against WWII tanks, put a dragon over a cavalry charge, or roll the dice for two surprise armies. Each side can field 100 units drawn from 89 types.
 
+## Team attacks
+
+Start either 2v2 battle, choose **0.25×** and use **Next combo** or **J** to frame an exchange. Pausing first lets you step between exchanges without resuming playback.
+
+- [Aerial relay](https://war-battlefield.vercel.app/?match=relay&map=jungle&seed=2223) opens with Invincible feeding Superman to Omni-Man, who sends him back for the spike.
+- [Claws vs Blades](https://war-battlefield.vercel.app/?match=guard&map=snow&seed=2223) opens with Wolverine breaking Deathstroke’s hold on Black Panther. Around 3.8 seconds the two attack Vader at different heights.
+- [Wonder Woman vs Supergirl](https://war-battlefield.vercel.app/?duel=diana,kara&map=desert&seed=2223) shows the aerial pursuit, answering hook and heel drop.
+- [Nightcrawler vs Black Panther](https://war-battlefield.vercel.app/?duel=kurt,panther&map=jungle&seed=2223) shows the two crossing passes and reappearing kick.
+
+All three participants in a team move are real units. A nearby ally can interrupt or join a grapple. A knockout can end the exchange early. The game uses authored paths, sampled poses and bounded arm reach. Contact points are approximate, particularly with different body sizes, weapons and classic troops.
+
 ## Blade duels
 
 [Star Wars vs Avengers](https://war-battlefield.vercel.app/?match=galaxy&map=jungle&seed=2223) brings all ten new Star Wars fighters into one match. [Deadpool vs Deathstroke](https://war-battlefield.vercel.app/?match=mercenaries&map=snow&seed=2223) pairs the two Mercenaries. Choose either preset in **Matchups**, or select the new groups under **Add unit**.
@@ -72,6 +83,7 @@ Try sending Anissa after a firing line, keeping Argall close to your front rank 
 | Mute all audio | Speaker in the upper right |
 | Reset camera | R or the circular arrow |
 | Pause or resume | Space |
+| Jump to a combat exchange | J or Next combo when available |
 | Jump to a collapse or fuel explosion | I or Next impact when available |
 | Jump one second | Left or right arrow |
 
@@ -100,11 +112,11 @@ Deploy the generated `dist` directory as a static site. Vercel can import the re
 - `src/destruction.ts` schedules shock propagation and secondary failures. `src/ruins.ts` builds structures from separate pieces. `src/fracture.ts` precomputes 24 Hz fragment motion with angular velocity, mass-weighted collisions and ground friction. `src/ground.ts` updates only the affected regions of the ground mesh.
 - `src/actors.ts` and `src/rig.ts` batch models by team and type, then animate them with vertex weights and per-instance attributes. Animation and effects run on replay time so you can inspect a paused impact from another angle.
 - `src/cast.ts` defines eight extra groups. `src/affinity.ts` calculates pair interactions. `src/atlasModels.ts` and `src/mech.ts` build the original four atlas teams. `src/duelists.ts` and `src/weaponState.ts` add the Star Wars and Mercenaries models, weapon states and close-up readouts. `src/champions.ts`, `src/faces.ts` and `src/sculpt.ts` build procedural meshes. `src/championRig.ts` animates the mesh sections, capes and braid for both visible and shadow passes. `src/cloth.ts` samples recent motion for delayed fabric response. Distant champions use reduced meshes.
-- `src/choreography.ts` samples mirrored arm, torso, gaze and leg tracks for both roles in eighteen exchanges. `src/damage.ts` reconstructs the last eight surface impacts and four accumulated injury weights per fighter on seek. `src/scars.ts` shades the marks in bind space. Hit locations are estimates based on attack type and direction. The models and key poses are artistic interpretations.
+- `src/choreography.ts` samples mirrored arm, torso, gaze and leg tracks across thirty exchanges. Three include a separate assist track. `src/sequence.ts` describes movement and release arcs. `src/reach.ts` solves elbow and wrist positions on selected close-range strikes. `src/damage.ts` reconstructs the last eight surface impacts and four accumulated injury weights per fighter on seek. `src/scars.ts` shades the marks in bind space. Hit locations are estimates based on attack type and direction. The models and key poses are artistic interpretations.
 - `src/motion.ts` uses resolved simulation ticks to time attacks, reactions, weapon poses and effects. `src/weights.ts` finds the hands in the model topology. The vertex shader solves elbow positions for the moving grips.
 - `src/effects.ts` samples projectile flights, flames, sparks and debris. `src/ribbons.ts` reconstructs the blade path at twelve points from the same transforms as the weapon.
 - `src/terrain.ts` and `src/surface.ts` layer normal maps, project rock textures and animate ground cover. Maps share combat rules. Terrain around the arena is decorative.
-- `src/film.ts` uses floating-point targets when available for depth-based occlusion, depth of field, antialiasing and map-specific grading. Bloom and light shafts share a reduced-resolution pass. The renderer falls back to direct rendering on other devices. `src/director.ts` frames the action using replay-time camera paths.
+- `src/film.ts` uses floating-point targets when available for depth-based occlusion, depth of field, antialiasing and map-specific grading. Bloom and light shafts share a reduced-resolution pass. A short refraction pulse follows onscreen contact when reduced motion is off. `src/wakes.ts` reconstructs speed trails from replay positions. The renderer falls back to direct rendering on other devices. `src/director.ts` frames the action using replay-time camera paths.
 - `src/audio.ts` places sounds relative to the camera, limits concurrent effects and ducks music under heavy impacts. See [asset credits](ASSETS.md) for audio provenance.
 - `src/main.ts` controls setup, playback, keyboard shortcuts and results.
 

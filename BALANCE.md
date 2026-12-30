@@ -12,7 +12,11 @@ A unit chooses a target using distance and role, moves into reach and commits to
 
 The 72 named fighters have individual signature schedules on top of their standard attacks. Spider-Man pulls light opponents in and pulls himself toward heavy ones. Magneto can suspend metal. Storm can lift several opponents, and Hulk’s thunderclap can shatter nearby cover. These are playable interpretations of familiar powers. The game combines versions and chooses specific effects, timing and reach for this arena.
 
-Thirteen exchanges distribute damage across individual contacts before the landing. The five-hit sky barrage includes a return hook by the defender. The inside counter lets the defender land a jaw hook first. A knockout interrupts any remaining hits. The simulation chooses moves using the participants’ abilities, relative size, distance, previous exchanges and the battle seed. Surface injuries change the pose and appearance without charging a second damage penalty.
+Twenty-five exchanges have their own timed contact sequences. Ground impacts can add landing damage. Footwork combinations such as Slipstream finish on the last direct strike.
+
+A nearby free melee ally can join a hold within 4.6 metres of the opposing fighter. Ranged and Cybertronian fighters are excluded from these three-person tracks. A rescue against a titan requires a comparably powerful ally. Large battles leave more fighters free for individual attacks. The helper spends their own recovery and gets credit for their own damage. Break the hold gives the original defender the last kick. There is no bonus hit for the captor when the rescue ends.
+
+The other exchanges use different responses. The five-hit sky barrage includes a return hook by the defender. The inside counter lets the defender land a jaw hook first. A knockout interrupts any remaining hits. The simulation chooses moves using the participants’ abilities, relative size, distance, previous exchanges and the battle seed. Surface injuries change the pose and appearance without charging a second damage penalty.
 
 An aerial hold gives a close-range flyer a chance to answer in midair. A reversal swaps who takes the landing. A pin can interrupt a carry. Throws check the path between simulation ticks for other fighters and structures. A successful slip avoids the incoming blow before the counter lands.
 

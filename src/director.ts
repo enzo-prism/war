@@ -1,3 +1,4 @@
+import { combination, grounds } from "./sequence";
 import { airborne, footwork } from "./clash.ts";
 import { hero } from "./cast";
 import * as T from "three";
@@ -12,6 +13,7 @@ export function direct(
   eye: T.Vector3,
   look: T.Vector3,
   aspect: number,
+  selected?: Replay["exchanges"][number],
 ) {
   const keys: T.Vector3[] = [],
     eyes: T.Vector3[] = [];
@@ -109,6 +111,63 @@ export function direct(
       read(1),
     );
   }
+  // Sample sightlines at three phases before the shot begins. Prefer
+  // the broadside with the fewest foreground bodies; keep that choice
+  // throughout the exchange so a passing bystander cannot flip the view.
+  const angles = new Map<(typeof shots)[number], number>();
+  for (const e of selected ? [...shots, selected] : shots) {
+    const cast = e.partner ? [e.from, e.to, e.partner.i] : [e.from, e.to];
+    const candidates = [
+      0,
+      0.44,
+      -0.44,
+      Math.PI,
+      Math.PI + 0.44,
+      Math.PI - 0.44,
+    ].map((shift) => ({
+      angle: ((Math.sin(e.angle) > 0 ? -1 : 1) * Math.PI) / 2 + shift,
+      penalty: (shift > 2 ? 0.53 : 0) + Math.abs(Math.sin(shift)) * 0.47,
+    }));
+    for (const f of [0.22, 0.5, 0.76]) {
+      const time = e.start + ((e.abort ?? e.end) - e.start) * f;
+      const subjects = cast.map((i) => body(i, time));
+      for (const c of candidates) {
+        const yaw = e.angle + c.angle;
+        for (let j = 0; j < subjects.length; j++)
+          for (let k = 0; k < j; k++) {
+            const v = subjects[j],
+              p = subjects[k];
+            const gap = Math.abs(
+              (v.x - p.x) * Math.cos(yaw) - (v.z - p.z) * Math.sin(yaw),
+            );
+            c.penalty +=
+              1.35 *
+              Math.max(0, 1 - gap / 0.82) *
+              Math.max(0, 1 - Math.abs(v.y - p.y) / 1.45);
+          }
+      }
+      for (let i = 0; i < units.length; i++) {
+        if (cast.includes(i) || replay.deaths[i] <= time) continue;
+        const p = body(i, time);
+        for (const a of subjects) {
+          if (a.distanceToSquared(p) > 64) continue;
+          const dx = p.x - a.x,
+            dz = p.z - a.z;
+          for (const c of candidates) {
+            const yaw = e.angle + c.angle;
+            const depth = dx * Math.sin(yaw) + dz * Math.cos(yaw);
+            if (depth < 0 || depth > 6.1) continue;
+            const lateral = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw));
+            const r = types[units[i].kind].r + 0.39;
+            const dy = Math.abs(p.y - a.y - depth * 0.33);
+            c.penalty +=
+              Math.max(0, 1 - lateral / r) * Math.max(0, 1 - dy / 1.68);
+          }
+        }
+      }
+    }
+    angles.set(e, candidates.sort((a, b) => a.penalty - b.penalty)[0].angle);
+  }
   return (t: number, camera: T.Camera, aim: T.Vector3) => {
     const f = Math.max(
       0,
@@ -137,9 +196,14 @@ export function direct(
       aim.lerp(mid, f);
       camera.position.lerp(mid.clone().addScaledVector(side, dist), f);
     }
-    const shot = shots.find(
-      (e) => e.start - 0.42 < t && t < (e.abort ?? e.end) + 0.83,
-    );
+    const shot =
+      selected &&
+      t >= selected.start - 0.42 &&
+      t < (selected.abort ?? selected.end) + 0.83
+        ? selected
+        : shots.find(
+            (e) => e.start - 0.42 < t && t < (e.abort ?? e.end) + 0.83,
+          );
     if (shot) {
       const e = shot,
         stop = e.abort ?? e.end;
@@ -149,18 +213,26 @@ export function direct(
           (1 - ease(stop + 0.22, stop + 0.83, t));
       const a = body(e.from, t),
         b = body(e.to, t);
-      const released = airborne(e.kind)
-        ? ease(0.57, 1, u)
-        : ["hurl", "sweep", "check", "rebound"].includes(e.kind)
-          ? ease(0.34, 0.96, u)
-          : 0;
+      const released = grounds(e.kind)
+        ? ease(0.6, 1, u)
+        : airborne(e.kind)
+          ? ease(0.57, 1, u)
+          : ["hurl", "sweep", "check", "rebound"].includes(e.kind)
+            ? ease(0.34, 0.96, u)
+            : 0;
       const mid = a.clone().lerp(b, 0.5 + 0.24 * released);
+      const partner = e.partner && body(e.partner.i, t);
+      if (partner) mid.lerp(partner, 0.28);
       const side = Math.atan2(
         camera.position.x - aim.x,
         camera.position.z - aim.z,
       );
-      let theta = e.yaw + ((Math.sin(e.yaw) > 0 ? -1 : 1) * Math.PI) / 2;
-      theta += 0.31 * (u - 0.5);
+      const line =
+        e.angle +
+        Math.atan2(Math.sin(e.yaw - e.angle), Math.cos(e.yaw - e.angle)) *
+          ease(0.36, 0.81, u);
+      let theta = line + angles.get(e)!;
+      theta += (combination(e.kind) ? 0.56 : 0.31) * (u - 0.5);
       const shortest = Math.atan2(
         Math.sin(theta - side),
         Math.cos(theta - side),
@@ -172,7 +244,7 @@ export function direct(
         ),
       );
       const intimate = (1 - ease(0.39, 0.72, u)) * ease(-0.1, 0.14, u);
-      const focus =
+      let focus =
         (footwork(e.kind) ? (e.kind === "vault" ? 1.37 : 0.73) : 0) +
         Math.max(
           h * (2.27 - 0.52 * intimate),
@@ -181,6 +253,24 @@ export function direct(
         ) +
         released * (wide ? 3.2 : 1.3) +
         (wide ? 2 : 0);
+      // A vertical release needs extra clearance above the score and
+      // below the playback bar, especially for an inverted silhouette.
+      focus = Math.max(focus, (Math.abs(a.y - b.y) + h) * 1.91);
+      if (e.kind === "bridge" || e.kind === "flip" || e.kind === "comet")
+        focus += 0.49;
+      if (partner) {
+        const extent = Math.max(
+          ...[a, b, partner].map((pt) => mid.distanceTo(pt)),
+        );
+        focus = Math.max(focus, extent * (wide ? 3.35 : 1.6) + 2.43);
+      }
+      if (wide) {
+        const actors = partner ? [a, b, partner] : [a, b];
+        const width = Math.max(
+          ...actors.map((v) => Math.hypot(v.x - mid.x, v.z - mid.z)),
+        );
+        focus = Math.max(focus, (width + 0.55) / (0.324 * aspect));
+      }
       mid.y += h * 0.093 * intimate;
 
       const v = camera.position.clone().sub(aim);
@@ -191,7 +281,12 @@ export function direct(
         aim.x + Math.sin(ang) * d,
         aim.y +
           v.y * (1 - r) +
-          r * (0.65 + focus * 0.087 + released * 2.65 - intimate * 0.81),
+          r *
+            ((partner ? 1.32 : 0.65) +
+              (units.length > 6 ? 1.91 : 0) +
+              focus * 0.087 +
+              released * 2.65 -
+              intimate * 0.81),
         aim.z + Math.cos(ang) * d,
       );
     }

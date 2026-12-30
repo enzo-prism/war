@@ -1,7 +1,9 @@
 import { type Breakage, destruction, outposts } from "./destruction.ts";
+import { combination, grounds } from "./sequence.ts";
 import { trigger } from "./powers.ts";
 import {
   district,
+  lengths,
   beats,
   grapple,
   footwork,
@@ -453,12 +455,78 @@ export function simulate(units: Fighter[], seed: number): Replay {
       counter,
       src.lastDuel,
     );
-    if (footwork(e.kind)) src.lastDuel = b.lastDuel = e.kind;
+    // Reserve a real third fighter, including their recovery. Never pull
+    // ranged units, pinned allies or a fighter committed to another duel.
+    let ally: Actor | undefined;
+    // Space out assists in crowded formations so a wave of simultaneous
+    // grabs leaves uncommitted fighters for collisions and normal attacks.
+    const eligible = (a: Actor) =>
+      a.kind >= 17 && a.stat.range < 5 && !a.profile.cyber;
+    if (
+      !counter &&
+      eligible(src) &&
+      eligible(b) &&
+      fighters.length >= 3 &&
+      (fighters.length <= 6 || (tick + src.i + b.i) % 3 === 0)
+    ) {
+      let best = 4.6 ** 2;
+      for (const u of fighters) {
+        if (
+          u === src ||
+          u === b ||
+          !eligible(u) ||
+          !u.hp ||
+          u.busy ||
+          u.respite > e.start ||
+          u.snared > e.start ||
+          u.slow > e.start ||
+          u.weakened > e.start ||
+          u.lift > 0.45 ||
+          u.airborne
+        )
+          continue;
+        const saving = u.side === b.side;
+        const d = distance(u, saving ? src : b);
+        if (
+          d >= best ||
+          (saving && src.profile.titan && !u.profile.titan && !u.profile.mind)
+        )
+          continue;
+        best = d;
+        ally = u;
+      }
+      if (ally) {
+        const saving = ally.side === b.side;
+        const high = src.profile.titan || ally.profile.flyer;
+        e.kind = saving
+          ? "rescue"
+          : high && src.lastDuel !== "relay"
+            ? "relay"
+            : "pincer";
+        e.partner = {
+          i: ally.i,
+          x: ally.x,
+          z: ally.z,
+          y: (ally.champion?.flight ?? 0) * ally.altitude + ally.lift,
+        };
+        e.yaw = e.angle;
+        e.site = -1;
+        e.carry = 0;
+        e.end = (tick + lengths[e.kind]) / hz;
+        // Enter on the helper's own side of the line.
+        const cross =
+          (ally.x - src.x) * Math.cos(e.angle) -
+          (ally.z - src.z) * Math.sin(e.angle);
+        e.hand = (cross < 0 ? -1 : 1) * (e.kind === "relay" ? 1 : -1);
+      }
+    }
+    if (footwork(e.kind) || combination(e.kind))
+      src.lastDuel = b.lastDuel = e.kind;
     if (!counter) src.grabs++;
     active.add(e);
     exchanges.push(e);
     struck.set(e, new Set());
-    for (const unit of [src, b]) {
+    for (const unit of ally ? [src, b, ally] : [src, b]) {
       unit.busy = e;
       unit.respite = e.end + (counter ? 0.76 : 1.14);
       unit.ready = Math.max(unit.ready, e.end + (unit === src ? 0.21 : 0.34));
@@ -473,14 +541,16 @@ export function simulate(units: Fighter[], seed: number): Replay {
     const alive = fighters.filter((f) => f.hp > 0);
     if (!alive.some((a) => a.side === 0) || !alive.some((a) => a.side === 1))
       end = Math.min(end, t + 2.24);
-    // Both participants share a clock. Ordinary targeting cannot pull them
+    // All participants share a clock. Ordinary targeting cannot pull them
     // apart while the hold is live. Outside hits can interrupt a carry.
     for (const e of active) {
       const a = fighters[e.from],
-        b = fighters[e.to];
+        b = fighters[e.to],
+        c = e.partner && fighters[e.partner.i];
       if (
         !a.hp ||
         !b.hp ||
+        (c && (!c.hp || c.snared > t || c.slow > t)) ||
         ((a.snared > t || a.slow > t) &&
           e.kind !== "riposte" &&
           t < e.end - 0.48)
@@ -488,6 +558,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
         e.abort = t;
         active.delete(e);
         a.busy = b.busy = undefined;
+        if (c) c.busy = undefined;
         continue;
       }
       const pose = stage(e, t);
@@ -502,7 +573,17 @@ export function simulate(units: Fighter[], seed: number): Replay {
       a.altitude = b.altitude = 0;
       a.lift = pose.ay;
       b.lift = pose.by;
-      const theta = Math.atan2(b.x - a.x, b.z - a.z);
+      if (c && "cx" in pose) {
+        c.x = pose.cx;
+        c.z = pose.cz;
+        c.lift = pose.cy;
+        c.altitude = 0;
+        const target = e.kind === "rescue" ? a : b;
+        const turn = Math.atan2(target.x - c.x, target.z - c.z) - c.angle;
+        c.angle += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.74;
+      }
+      const theta =
+        e.kind === "bridge" ? e.angle : Math.atan2(b.x - a.x, b.z - a.z);
       for (const unit of [a, b]) {
         const turn = theta + (unit === a ? 0 : Math.PI) - unit.angle;
         unit.angle += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.82;
@@ -530,10 +611,14 @@ export function simulate(units: Fighter[], seed: number): Replay {
         );
       for (const beat of beats[e.kind] ?? []) {
         if (Math.round(age * hz) !== beat.tick) continue;
-        if (beat.reverse) contact(b, a, t, beat.mult, "strike", beat.name);
+        if (beat.helper && c)
+          contact(c, beat.reverse ? a : b, t, beat.mult, "strike", beat.name);
+        else if (beat.reverse) contact(b, a, t, beat.mult, "strike", beat.name);
         else contact(a, b, t, beat.mult, "strike", beat.name);
       }
-      if (e.kind !== "riposte" && !footwork(e.kind) && pose.letGo > 0) {
+      const noLanding = combination(e.kind) && !grounds(e.kind);
+      const slip = e.kind === "riposte" || footwork(e.kind) || noLanding;
+      if (!slip && pose.letGo > 0) {
         // Sweep the released body over the entire tick, including at
         // high launch speeds. A body can transfer momentum only once.
         const vx = victim.x - ox,
@@ -595,26 +680,26 @@ export function simulate(units: Fighter[], seed: number): Replay {
         }
       }
       if (t >= e.end) {
-        const slip = e.kind === "riposte" || footwork(e.kind);
         const through = wrecks.some(
           (w) => w.victim === victim.i && w.time >= e.start,
         );
-        contact(
-          src,
-          victim,
-          t,
-          slip
-            ? 0.77
-            : through
-              ? 1.04
-              : e.kind === "slam" || e.kind === "crusher"
-                ? 0.93
-                : air
-                  ? 0.74
-                  : 0.68,
-          slip ? "counter" : "landing",
-          through ? "Wall breaker" : labels[e.kind],
-        );
+        if (!noLanding)
+          contact(
+            src,
+            victim,
+            t,
+            slip
+              ? 0.77
+              : through
+                ? 1.04
+                : e.kind === "slam" || e.kind === "crusher"
+                  ? 0.93
+                  : air
+                    ? 0.74
+                    : 0.68,
+            slip ? "counter" : "landing",
+            through ? "Wall breaker" : labels[e.kind],
+          );
         if (!slip) {
           const r = Math.min(3.5, 1.2 + src.stat.power * 0.011);
           dents.push({ time: t, x: victim.x, z: victim.z, r });
@@ -632,6 +717,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
             }
         }
         a.busy = b.busy = undefined;
+        if (c) c.busy = undefined;
         active.delete(e);
       }
     }

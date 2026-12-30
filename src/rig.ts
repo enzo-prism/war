@@ -75,6 +75,7 @@ export function rig(
     shader.uniforms.ragdolls = { value: poses };
     shader.vertexShader =
       `
+  uniform highp sampler2D incidents;
   uniform highp sampler2D ragdolls;
   vec4 joint(int i){return texelFetch(ragdolls,ivec2(i,gl_InstanceID),0);}
   vec3 alignBone(vec3 p,vec3 a,vec3 b){
@@ -156,9 +157,12 @@ export function rig(
     v.xz=turn(.32*twist*smoothstep(.24,.75,v.y))*v.xz;
     tint=.6*(1.-smoothstep(.04,.062,abs(restPose.y-.5)))*smoothstep(.21,.26,abs(restPose.x));
   }else if(kind!=16){
-    float knee=max(0.,cos(walk)*side)*run;
+    vec4 rootPose=texelFetch(incidents,ivec2(11,gl_InstanceID),0);
+    vec4 chestPose=texelFetch(incidents,ivec2(10,gl_InstanceID),0);
+    float drive=max(0.,side*rootPose.y)*chestPose.w;
+    float knee=max(0.,cos(walk)*side)*run+1.64*drive*(1.-rootPose.z);
     v.yz=vec2(.235,0.)+turn(.72*knee*(1.-smoothstep(.15,.26,v.y)))*(v.yz-vec2(.235,0.));
-    v.yz=vec2(hip,0.)+turn(-side*stride*lower*.56)*(v.yz-vec2(hip,0.));
+    v.yz=vec2(hip,0.)+turn((-side*stride*.56-1.27*drive)*lower)*(v.yz-vec2(hip,0.));
     v.y+=lower*run*.03*abs(sin(walk));
     float plant=side*(.057+.061*load)*lower*(1.-run);
     v.z+=plant;
@@ -173,6 +177,7 @@ export function rig(
     }
     if(kind==13&&restPose.y>.882&&restPose.z>.119)v.z-=.063;
     float torsoAngle=.049*stride+(kind==13?.38:kind==14?.32:kind==0?.174:.057)*twist;
+    torsoAngle=mix(torsoAngle,.52*chestPose.z,chestPose.w);
     v.xz=turn(smoothstep(.38,.72,restPose.y)*torsoAngle)*v.xz;
     if(palm.w>0.){
       vec3 handPoint=grip.xyz/${h};

@@ -212,9 +212,10 @@ export function effects(scene: T.Scene, camera: T.Camera) {
       const theta = i * 2.39 + z,
         h = 1 - age / life;
       const travel = power * (0.4 + r) * 4.52;
-      const sx = travel * (Math.cos(theta) - dx * 0.21),
+      const thrust = a.hit.technique === "strike" ? 0.72 : -0.21;
+      const sx = travel * (Math.cos(theta) + dx * thrust),
         sy = travel * Math.sin(i * 41 + x) * 0.8,
-        sz = travel * (Math.sin(theta) - dz * 0.21);
+        sz = travel * (Math.sin(theta) + dz * thrust);
       const yy = y + sy * age - 6.8 * age * age;
       if (yy < 0) continue;
       streak(
@@ -1093,7 +1094,8 @@ export function effects(scene: T.Scene, camera: T.Camera) {
             2.2,
           );
         }
-        halo(x, y, z, 0.13 + age * 3.4, "#ffeacb", fast * 2.3, angle);
+        if (a.strength > 0.8)
+          halo(x, y, z, 0.13 + age * 3.4, "#ffeacb", fast * 0.71, angle);
       }
     }
   }
@@ -1238,8 +1240,39 @@ export function effects(scene: T.Scene, camera: T.Camera) {
     for (const e of replay.exchanges) {
       if (t < e.start || t > (e.abort ?? e.end)) continue;
       const age = t - e.start;
-      if (age < 0.72 && e.kind !== "riposte") wave(e.ax, e.az, age, 2.34);
-      for (const i of [e.from, e.to]) {
+      if (age < 0.61 && ["dive", "comet", "crusher", "tackle"].includes(e.kind))
+        wave(e.ax, e.az, age, 1.63);
+      if (e.kind === "blink") {
+        for (const offset of [6, 8, 11, 14]) {
+          const elapsed = age - offset / hz;
+          if (elapsed < 0 || elapsed > 0.39) continue;
+          const j = e.from * stride;
+          const f = replay.frames[Math.round(e.start * hz) + offset];
+          const power = (1 - elapsed / 0.39) ** 2;
+          burst(
+            f[j],
+            f[j + 9] + 0.93,
+            f[j + 1],
+            elapsed,
+            12,
+            "#633795",
+            1.43,
+            true,
+          );
+          flash(
+            f[j],
+            f[j + 9] + 1.05,
+            f[j + 1],
+            31 * power,
+            3,
+            true,
+            "#9654ff",
+          );
+        }
+      }
+      for (const i of e.partner
+        ? [e.from, e.to, e.partner.i]
+        : [e.from, e.to]) {
         const j = i * stride;
         const prev = replay.frames[Math.max(0, Math.floor((t - 0.11) * hz))];
         const vx = frame[j] - prev[j],
@@ -1435,8 +1468,10 @@ export function effects(scene: T.Scene, camera: T.Camera) {
       }
       if (h.technique && age >= 0 && age < 0.34 && a.landed) {
         const u = 1 - age / 0.34;
-        sparks(a, age, 19, 1.37);
-        halo(x, y, z, 0.19 + age * 4.9, "#ffdfae", 3.2 * u, Math.atan2(dx, dz));
+        sparks(a, age, h.technique === "landing" ? 19 : 11, 1.13);
+        if (h.technique === "landing") burst(x, 0.08, z, age, 15, soil, 1.28);
+        else if (/sweep|leg hook/i.test(h.combo ?? ""))
+          burst(x, 0.08, z, age, 9, soil, 0.78);
         // Let the shock ring expand in free space. The hottest part of a
         // close-range strike travels with the fighters as they climb.
         const j = h.to * stride;
@@ -1446,8 +1481,8 @@ export function effects(scene: T.Scene, camera: T.Camera) {
         const cy =
           y + (lift + (hero(victim)?.height ?? 1.82) * 0.69 - y) * drift;
         const cz = z + (frame[j + 1] - dz * a.targetRadius * 0.58 - z) * drift;
-        flash(cx, cy, cz, 31 * u * u, 4.2);
-        puff(cx, cy, cz, 1.58 * u, 0.48, "#fff3db", 2.5);
+        flash(cx, cy, cz, 14 * u ** 3, 3.3);
+        puff(cx, cy, cz, 0.73 * u ** 2, 0.34, "#ffdeac", 1.95);
       }
       const bomb = k === 5 || k === 11,
         fire = k === 10,

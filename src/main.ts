@@ -162,7 +162,7 @@ function setup() {
 const clock = (v: number) =>
   Math.floor(v / 60) + ":" + String(Math.floor(v % 60)).padStart(2, "0");
 function playback() {
-  return `${impacts.length ? '<button id="impact" data-cmd="impact" title="Jump to next impact (I)" aria-label="Next impact">' + icon("zap") + "<span>Next impact</span></button>" : ""}<div id="highlight" hidden></div><div id="score">${shield(0)}<b id="left"></b><span>VS</span><b id="right"></b>${shield(1)}</div>
+  return `<div id="jumps">${combos.length ? '<button id="combo" data-cmd="combo" aria-label="Next combo" title="Jump to next combo (J)">' + icon("swords") + "<span>Next combo</span></button>" : ""}${impacts.length ? '<button id="impact" data-cmd="impact" title="Jump to next impact (I)" aria-label="Next impact">' + icon("zap") + "<span>Next impact</span></button>" : ""}</div><div id="highlight" hidden></div><div id="score">${shield(0)}<b id="left"></b><span>VS</span><b id="right"></b>${shield(1)}</div>
  <aside id="tracked" hidden><button id="inspect" data-cmd="inspect" title="Inspect fighter up close (V)" aria-label="Inspect fighter up close"><img alt=""></button><div><b></b><span></span><meter min="0" max="1"></meter></div>${btn("home", "x", "Stop following")}</aside>
  <div id="outcome" hidden><h2></h2><div></div><button data-cmd="again">${icon("rotate-ccw")}Replay</button><button class="gold" data-cmd="edit">New war</button></div>
  <div id="player"><button id="edit" data-cmd="edit">${icon("arrow-left")}Setup</button>${btn("cinema", "clapperboard", "Cinematic camera (C)")}${btn("focus", "crosshair", "Follow a fighter (F)")}${btn("again", "skip-back", "Restart replay")}${btn("play", playing ? "pause" : "play", "Play or pause")}<time id="now"></time><input aria-label="Battle timeline" type="range" min="0" max="${replay!.duration}" step=".001" value="0"><time>${clock(replay!.duration)}</time><select title="Playback speed" aria-label="Playback speed">${[0.1, 0.25, 0.5, 1, 1.5, 2, 4, 8].map((v) => `<option value="${v}" ${v === speed ? "selected" : ""}>${v}×</option>`).join("")}</select></div>`;
@@ -270,12 +270,16 @@ const battles = [
   ["mutants", 3, 2, 45, 28],
   ["galaxy", 7, 4, 77, 47],
   ["mercenaries", 8, 8, 87, 88],
+  ["relay", 1, 6, 17, 67],
+  ["guard", 3, 7, 37, 77],
 ] as const;
 const deepLink = query.get("match");
 const linked = battles.findIndex((v) => v[0] === deepLink);
 let featured = linked >= 0 ? linked : 1;
 function matchLabel(idx: number) {
   const [, l, r, a, b] = battles[idx];
+  if (battles[idx][0] === "relay" || battles[idx][0] === "guard")
+    return `<img alt="" src="/u${a}-0.webp">${a === 17 ? "Aerial" : "Claws"} <b>2 VS 2</b> ${a === 17 ? "Relay" : "Blades"}<img alt="" src="/u${b}-1.webp">`;
   return (
     '<img alt="" src="/u' +
     a +
@@ -346,9 +350,17 @@ function togglePreset(idx = featured, custom = false) {
     for (const s of [0, 1]) {
       order[s] = custom
         ? [duel[s]]
-        : battles[idx][0] === "mercenaries"
-          ? [Number(battles[idx][s + 3])]
-          : members(Number(battles[idx][s + 1]));
+        : battles[idx][0] === "guard"
+          ? s
+            ? [77, 88]
+            : [37, 51]
+          : battles[idx][0] === "relay"
+            ? s
+              ? [67, 76]
+              : [17, 27]
+            : battles[idx][0] === "mercenaries"
+              ? [Number(battles[idx][s + 3])]
+              : members(Number(battles[idx][s + 1]));
       armies[s] = types.map((_, i) => Number(order[s].includes(i)));
     }
   }
@@ -358,6 +370,23 @@ function togglePreset(idx = featured, custom = false) {
   paint();
 }
 let moments: { time: number; label: string }[] = [];
+let combos: Replay["exchanges"] = [];
+let selected: Replay["exchanges"][number] | undefined;
+function nextCombo() {
+  if (!replay || !combos.length) return;
+  selected = combos.find((e) => e.start > time + 0.16) ?? combos[0];
+  const running = playing || time >= replay.duration;
+  time =
+    selected.start +
+    (running
+      ? 0
+      : Math.min(
+          0.34,
+          ((selected.abort ?? selected.end) - selected.start) * 0.5,
+        ));
+  view.cinema(replay, selected);
+  play(running);
+}
 let impacts: { time: number; x: number; z: number; y: number }[] = [];
 function nextImpact() {
   if (!replay || !impacts.length) return;
@@ -371,6 +400,10 @@ function nextImpact() {
   play(running);
 }
 function highlights(r: Replay) {
+  selected = undefined;
+  combos = r.exchanges.filter(
+    (e) => e.kind !== "riposte" && (!e.abort || e.abort - e.start > 0.58),
+  );
   const points = [
     ...r.wrecks,
     ...r.failures
@@ -411,7 +444,7 @@ function highlights(r: Replay) {
   const moves: { time: number; label: string }[] = [];
   for (const e of r.exchanges) {
     if (e.abort && e.abort < e.start + 0.34) continue;
-    const reverse = e.kind === "reversal";
+    const reverse = e.kind === "reversal" || e.kind === "rescue";
     const from = types[units[reverse ? e.to : e.from].kind].name,
       to = types[units[reverse ? e.from : e.to].kind].name;
     const wreck = r.wrecks.find(
@@ -421,6 +454,7 @@ function highlights(r: Replay) {
       time: e.start,
       label:
         from +
+        (e.partner ? " + " + types[units[e.partner.i].kind].name : "") +
         " → " +
         to +
         " · " +
@@ -522,6 +556,9 @@ document.addEventListener("click", (e) => {
   unlock();
   if (cmd !== "sound") sfx(-2);
   switch (cmd) {
+    case "combo":
+      nextCombo();
+      break;
     case "impact":
       nextImpact();
       break;
@@ -553,7 +590,7 @@ document.addEventListener("click", (e) => {
       if (replay) play(false);
       show(
         "How to play",
-        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix ${types.length} types, or roll the dice for a surprise army. Search by name or power. Select a faction to add every member at once. Matchups opens full-team battles or lets you compare any two opponents and load a duel. The cards show base damage before counters, buffs and dodges. Strong characters use their usual forms, without one-off power boosts. Cross-universe scaling is estimated. Restore armies brings back your earlier lineup. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press V or tap the tracked portrait for a close-up. Repeat to cycle living fighters. In close-up, the Star Wars and Mercenary portraits show the current combat state. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Next impact (I) moves the camera to a collapse or explosion. Pause first to inspect the impact frame. C returns to the cinematic camera. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
+        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix ${types.length} types, or roll the dice for a surprise army. Search by name or power. Select a faction to add every member at once. Matchups opens full-team battles or lets you compare any two opponents and load a duel. The cards show base damage before counters, buffs and dodges. Strong characters use their usual forms, without one-off power boosts. Cross-universe scaling is estimated. Restore armies brings back your earlier lineup. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press V or tap the tracked portrait for a close-up. Repeat to cycle living fighters. In close-up, the Star Wars and Mercenary portraits show the current combat state. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Next combo (J) tracks the next exchange, including team attacks and rescues. Next impact (I) moves the camera to a collapse or explosion. Pause first to inspect the impact frame. C returns to the cinematic camera. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
       );
       break;
     case "close":
@@ -754,6 +791,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key.toLowerCase() === "r") view.home();
   if (!replay) return;
   if (e.key.toLowerCase() === "v") view.inspect();
+  if (e.key.toLowerCase() === "j") nextCombo();
   if (e.key.toLowerCase() === "i") nextImpact();
   if (e.key.toLowerCase() === "c") toggleCamera();
   if (e.code === "Space") {
@@ -828,7 +866,13 @@ function tick(now: number) {
     slider.value = String(time);
     slider.style.setProperty("--fill", (time / replay.duration) * 100 + "%");
     const tag = $("#highlight");
-    const moment = moments.find((m) => time >= m.time && time < m.time + 1.62);
+    const moment =
+      selected &&
+      view.cinematic() &&
+      time >= selected.start &&
+      time < (selected.abort ?? selected.end)
+        ? { label: labels[selected.kind] }
+        : moments.find((m) => time >= m.time && time < m.time + 1.62);
     tag.hidden = !moment || tracked >= 0 || time === replay.duration;
     if (!tag.hidden && tag.textContent !== moment?.label)
       tag.textContent = moment!.label;

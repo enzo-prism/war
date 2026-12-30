@@ -82,18 +82,25 @@ export function championRig(
     vec4 rear=texelFetch(incidents,ivec2(10,row),0);
     vec4 core=texelFetch(incidents,ivec2(11,row),0);
     float blend=rear.w;
-    vec4 mode=actor>=77?texelFetch(incidents,ivec2(12,row),0):vec4(0.);
+    vec4 mode=actor>=77||actor==37?texelFetch(incidents,ivec2(12,row),0):vec4(0.);
     bool failed=actor==83&&innerArm&&hand>0.&&hurt>.62;
     if(part==18){
       float skirt=1.-smoothstep(.22,1.04,position.y);
       p.z+=loc*skirt*(.066*sin(walk*1.6+position.x*7.)*run-.19*run-.13*attack);
       p.x+=loc*skirt*(.027*sin(3.7*clock+position.z*6.)+.107*side*follow);
     }
+    if(actor==37&&detail.x==15.){
+      vec3 root=loc*vec3(.304*b*hand,.829,.032);
+      p=mix(p,root,loc*mode.x*(hand==mode.y?.66:1.));
+    }
     if(actor==87&&detail.x==14.)p*=1.-loc*step(.49,mode.y);
     if(actor==82&&detail.x==13.){
       vec2 sight=vec2(1.867,0.)*loc;
       p.yz=spin(1.39*clamp(wind+attack+.26*follow,0.,1.))*(p.yz-sight)+sight;
     }
+    // Curves take precedence over the standalone attack animation.
+    // Keep an airborne knee from cancelling the authored kick.
+    wind*=1.-blend;attack*=1.-blend;follow*=1.-blend;
     float breath=sin(clock*(3.+2.*hurt)+action.y*1.37);
     if(part==0){
       float ribs=smoothstep(1.08,1.41,position.y)*(1.-smoothstep(1.5,1.64,position.y));
@@ -102,7 +109,7 @@ export function championRig(
     }
     if(part==1){
       float blink=max(.56*trauma.x,max(action.w,1.-14.*abs(mod(clock+abs(action.y)*.76+grip.x*.21,3.46)-1.7)));
-      float strain=clamp(.76*attack+.58*max(0.,-gesture.w)+.18*wind+.27*hurt,0.,1.);
+      float strain=clamp(blend*(.34*abs(rear.z)+.48*abs(core.x))+.76*attack+.58*max(0.,-gesture.w)+.18*wind+.27*hurt,0.,1.);
       p.y+=loc*(detail.z*max(blink,.56*strain)+detail.w*strain);
       p.z+=loc*(detail.w*.55*strain-detail.z*.13*blink);
       float jaw=1.-smoothstep(1.73,1.83,position.y);
@@ -129,7 +136,7 @@ export function championRig(
     if(part==10){
       float f=clamp((1.591-position.y)*.79,0.,1.);
       vec2 gust=mix(drape.xy,drape.zw,smoothstep(.05,.99,f));
-      float wave=sin(position.x*8.+walk*.52+idle*2.1-5.1*f);
+      float wave=sin(position.x*8.+walk*.52+idle*2.1-5.1*f+blend*2.7*rear.z);
       float bend=(.055+gust.y+.12*air+.10*wave+.076*attack)*smoothstep(.0,.77,f);
       vec2 pivot=vec2(1.59,-.14)*loc;
       p.yz=spin(bend)*(p.yz-pivot)+pivot;
@@ -340,6 +347,7 @@ export function championRig(
         if(failed||(actor==87&&hand>0.&&mode.y<.49))p*=1.-loc;
         p+=gripPoint;
       }
+      vec3 restArm=p-origin;
       p-=origin;
       if(part>=4){
        p.y+=.32*loc;
@@ -349,6 +357,16 @@ export function championRig(
       p.xy=spin(hand*fan)*p.xy;
       p.yz=spin(shoulder)*p.yz;
       p.xz=spin(hand*((arm*.43+cock*.18)*(1.-grasp)+.081*grasp))*p.xz;
+      if(blend>0.&&actor<77){
+        vec4 elbow=texelFetch(incidents,ivec2(13,row),0);
+        float influence=hand*elbow.w;
+        if(influence>0.){
+          vec3 down=vec3(0.,-1.,0.);
+          vec3 aimed=part<4?orient(restArm,down,elbow.xyz):
+            elbow.xyz*loc+orient(restArm-.32*loc*down,down,texelFetch(incidents,ivec2(14,row),0).xyz);
+          p=mix(p,aimed,influence);
+        }
+      }
       p+=origin;
       if(innerArm)p.y-=.14*mode.y*loc;
     }
@@ -358,10 +376,10 @@ export function championRig(
      float snap=(actor==68||actor==56||actor==52||actor==43||actor==32)&&combo==3.&&side==hand?(1.-blend):0.;
      if(part>=8){
       p.y+=.428*loc;
-      p.yz=spin(snap*(1.38*wind+.83*follow)+1.83*kick*(1.-core.z)+.067+.82*max(0.,hand*cos(walk))*run+.57*air+.28*wind+.83*thrown+.56*slip+.27*grasp)*p.yz;
+      p.yz=spin(snap*(1.38*wind+.83*follow)+1.83*kick*(1.-core.z)+.067+.82*max(0.,hand*cos(walk))*run+.57*air*(1.-kick)+.28*wind+.83*thrown+.56*slip+.27*grasp)*p.yz;
       p.y-=.428*loc;
      }
-     float stepAngle=mix((.61-.18*trauma.w*step(0.,hand))*hand*stepCycle-.052,.22+hand*.4,air);
+     float stepAngle=mix((.61-.18*trauma.w*step(0.,hand))*hand*stepCycle-.052,.22+hand*.4,air*(1.-kick));
      if(actor==32||actor==21||actor==24)stepAngle-=(hand*side>0.?1.15:-.38)*attack;
      if(actor==22||actor==30||beast)stepAngle+=hand*.51*wind;
      if((dash||actor==44||actor==52)&&hand==side)stepAngle-=1.33*attack;
