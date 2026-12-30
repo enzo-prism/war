@@ -4,7 +4,8 @@ import * as T from "three";
 import { hz, stride, type Replay, type Fighter } from "./battle.ts";
 import { releaseAt } from "./clash.ts";
 import { separate } from "./spacing.ts";
-import { retarget, type BodyPose } from "./contact.ts";
+import { physicsHz, poseSize } from "./physics.ts";
+import { retarget, surface, type BodyPose } from "./contact.ts";
 import { samplePoses, skeletons, type State } from "./poses.ts";
 import { stature } from "./dimensions.ts";
 import { plant } from "./steps.ts";
@@ -350,4 +351,31 @@ export function player(units: Fighter[]) {
     retarget(bodies, score(r, units), t, r);
   }
   return Object.assign(evaluate, { weapon });
+}
+
+// Match the live-to-ragdoll skin blend in both vertex shaders. A camera
+// anchored to the death marker would lose the body on the first free frame.
+export function trackingPoint(a: BodyPose, s: State, head: boolean) {
+  const p = surface(a, head ? 0 : 1, false).point;
+  const rag = s.ragdoll;
+  if (!s.dead || !rag) return p;
+  const h = stature(a.k),
+    { root, data } = a;
+  const frame = Math.min(rag.length / poseSize - 1, s.death * physicsHz);
+  const i = Math.floor(frame) * poseSize;
+  const j = Math.min(i + poseSize, rag.length - poseSize);
+  const bone = (index: number) =>
+    new T.Vector3()
+      .fromArray(rag, i + index * 4)
+      .lerp(v.fromArray(rag, j + index * 4), frame % 1);
+  const landing = head ? bone(2) : bone(0).lerp(bone(1), 0.63);
+  return p
+    .sub(root.position)
+    .applyQuaternion(tmp.copy(root.quaternion).invert())
+    .divideScalar(h)
+    .applyQuaternion(q.fromArray(data, 108))
+    .add(offset.fromArray(data, 112))
+    .lerp(landing, ease(0, 0.13, s.death))
+    .multiplyScalar(h)
+    .applyMatrix4(root.matrix);
 }

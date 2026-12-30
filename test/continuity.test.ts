@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as T from "three";
 import { formation, simulate, types, hz, stride } from "../src/battle.ts";
-import { player } from "../src/continuity.ts";
+import { player, trackingPoint } from "../src/continuity.ts";
 import { skeletons, type State } from "../src/poses.ts";
 import { stature } from "../src/dimensions.ts";
 import { hero } from "../src/cast.ts";
@@ -152,5 +152,25 @@ test("switching sides never blends one arm into the opposite socket or changes b
           assert.ok(Math.abs(bone(k + 4) - (k < 72 ? 0.357 : 0.439)) < 1e-5);
         }
     }
+  }
+});
+
+test("follow camera stays on the thrown fighter from the last live pose through the fall and rewind", () => {
+  const { r, b, s, at } = scene([17], [66]);
+  const i = r.hits.find((h) => h.fatal && h.thrown)!.to;
+  const t = r.deaths[i];
+  const point = (dt: number, head: boolean) => {
+    at(t + dt);
+    return trackingPoint(b[i], s[i], head);
+  };
+  for (const head of [false, true]) {
+    const before = point(-0.0001, head);
+    const impact = point(0, head);
+    assert.ok(before.distanceTo(impact) < 0.025);
+    const settled = point(2.25, head);
+    assert.ok(settled.distanceTo(impact) > 0.25);
+    assert.ok(settled.y < b[i].root.position.y + 0.75 * stature(b[i].k));
+    assert.deepEqual(point(0, head), impact);
+    assert.deepEqual(point(2.25, head), settled);
   }
 });

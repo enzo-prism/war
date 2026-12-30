@@ -1,6 +1,8 @@
 import { wakes } from "./wakes";
 import { scatter } from "./outposts";
 import { ruins } from "./ruins";
+import { stature } from "./dimensions";
+import { humanoid } from "./physics";
 import { hero } from "./cast";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -222,8 +224,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     const read = (j: number) =>
       f && next ? f[j] + (next[j] - f[j]) * (current * hz - index) : 0;
     const spec = hero(u.kind);
-    if (rendered && spec && current < rendered.deaths[i])
-      return actors.track(i, current, rendered);
+    if (rendered && humanoid(u.kind)) return actors.track(i, current, rendered);
     return new T.Vector3(
       f ? read(i * stride) : u.x,
       read(i * stride + 9) +
@@ -333,12 +334,47 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     const h =
       hero(id)?.height ??
       (id === 10 ? 8 : id === 5 ? 6 : id === 4 ? 3.58 : 2.8);
-    const angle = row[follow * stride + 2] + 0.52;
+    const facing = row[follow * stride + 2];
     controls.target.copy(portrait(follow));
     const distance = h * (camera.aspect < 0.87 ? 1.04 : 0.698);
-    camera.position
-      .set(Math.sin(angle) * distance, 0.07 * h, Math.cos(angle) * distance)
-      .add(controls.target);
+    // Pick a clear side once on entering inspect. Never steer against a
+    // player's orbit or flip shoulders automatically during a clinch.
+    const blockers = alive
+      .filter((j) => j !== follow)
+      .map((j) => ({
+        delta: coordinates(j).sub(controls.target),
+        height: stature(units[j].kind),
+      }))
+      .filter(({ delta, height }) => delta.length() < distance + height);
+    let best = Infinity;
+    for (const turn of [
+      0.52, -0.52, 1, -1, 1.44, -1.44, 1.91, -1.91, 2.4, -2.4,
+    ]) {
+      const angle = facing + turn;
+      const eye = new T.Vector3(
+        Math.sin(angle) * distance,
+        0.07 * h,
+        Math.cos(angle) * distance,
+      );
+      let cost = Math.abs(turn) * 0.055;
+      for (const { delta, height } of blockers) {
+        const u = T.MathUtils.clamp(
+          (delta.x * eye.x + delta.z * eye.z) / (distance * distance),
+          0.15,
+          1,
+        );
+        const clearance = Math.hypot(
+          delta.x - eye.x * u,
+          delta.z - eye.z * u,
+          Math.max(0, Math.abs(delta.y - eye.y * u) - 0.34 * height),
+        );
+        cost += Math.max(0, 1 - clearance / (0.29 * height + 0.11 * h)) ** 2;
+      }
+      if (cost < best) {
+        best = cost;
+        camera.position.copy(eye).add(controls.target);
+      }
+    }
     controls.update();
   }
   canvas.addEventListener("dblclick", (event) => {
@@ -430,7 +466,14 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     current = replay ? time : 0;
     if (follow >= 0) {
       const target = close ? portrait(follow) : moveCenter(follow);
-      if (replay && time >= replay.deaths[follow]) target.y = 0.48;
+      if (replay && !humanoid(units[follow].kind)) {
+        const age = time - replay.deaths[follow];
+        target.y = T.MathUtils.lerp(
+          target.y,
+          0.48,
+          T.MathUtils.smoothstep(age, 0, 0.56),
+        );
+      }
       camera.position.add(target.clone().sub(controls.target));
       controls.target.copy(target);
     }

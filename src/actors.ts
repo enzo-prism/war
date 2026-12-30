@@ -9,8 +9,7 @@ import { physicsHz, poseSize } from "./physics";
 import { rig, seams } from "./rig";
 import { type Fighter, type Replay, hz, stride, types } from "./battle.ts";
 import { width } from "./damage";
-import { player } from "./continuity";
-import { surface } from "./contact";
+import { player, trackingPoint } from "./continuity";
 import { skeletons, type State } from "./poses";
 export { stance } from "./poses";
 const pivot = new T.Object3D(),
@@ -194,7 +193,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
   }
   function track(i: number, time: number, replay: Replay, head = false) {
     prepare(time, replay);
-    return surface(bodies[i], head ? 0 : 1, false).point;
+    return trackingPoint(bodies[i], sampled[i], head);
   }
   function pose(time: number, replay?: Replay, camera?: T.PerspectiveCamera) {
     clock.value = time;
