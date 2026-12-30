@@ -19,14 +19,15 @@ const red = "c92132",
   silver = "*dce4ea",
   sand = "*dcbf97";
 const cache = new Map<number, T.BufferGeometry>();
-export function champion(k: number) {
-  if (!cache.has(k)) cache.set(k, build(k));
-  return cache.get(k)!.clone();
+export function champion(k: number, distant = false) {
+  const id = k + (distant ? 1000 : 0);
+  if (!cache.has(id)) cache.set(id, build(k, distant));
+  return cache.get(id)!.clone();
 }
-function build(k: number) {
-  if (k >= 37) return atlasModel(k);
+function build(k: number, distant: boolean) {
+  if (k >= 37) return atlasModel(k, distant);
   const { id, build: b } = hero(k)!,
-    g = new Form();
+    g = new Form(distant);
   const imperial = faction(k) === 1;
   const royal = id === "thragg" || id === "argall",
     crown = id === "argall",
@@ -257,17 +258,7 @@ function build(k: number) {
                         : suit;
     const bulk = (gauntlet ? 1.35 : slim ? 0.85 : cecil ? 0.83 : 1) * b;
     g.part = s < 0 ? 2 : 3;
-    g.egg(sleeve, x, 1.352, 0.013, 0.1 * bulk, 0.23, 0.101 * bulk);
-    g.egg(
-      mark ? blue : sleeve,
-      x * 0.956,
-      1.501,
-      0,
-      0.119 * bulk,
-      0.136 * bulk,
-      0.125 * bulk,
-    );
-    g.egg(sleeve, x, 1.318, 0.042, 0.096 * bulk, 0.14, 0.09 * bulk);
+    g.arm(sleeve, mark ? blue : sleeve, x, bulk);
     if (armor || gauntlet || immortal) {
       g.egg(
         immortal ? snow : gauntlet ? iron : accent,
@@ -317,6 +308,12 @@ function build(k: number) {
       [1.167, 0.083 * bulk, 0.078 * bulk, x],
       [1.21, 0.046, 0.061, x],
     ]);
+    if (!armor && !beast && !gauntlet)
+      for (const y of [0.922, 0.943, 1.107]) {
+        const r = (y < 1 ? 0.077 : 0.098) * bulk;
+        const c = cecil ? suit : glove;
+        g.rod(c, [x, y, 0], [x, y + 0.011, 0], r, r + 0.001, 16);
+      }
     if (gauntlet || armor || beast)
       for (let i = 0; i < 4; i++) {
         const y = 0.932 + i * 0.061,
@@ -409,6 +406,7 @@ function build(k: number) {
       [0.466, 0.081 * b, 0.086, leg],
       [0.5, 0.071 * b, 0.071, leg],
     ]);
+    g.bootDetails(boot, leg, b);
     g.egg(boot, leg, 0.076, 0.066, 0.083 * b, 0.074, 0.154);
     if (armor || beast) g.egg(suit, leg, 0.505, 0.074, 0.083 * b, 0.108, 0.033);
     if (!nolan && (royal || imperial || bot || tech))

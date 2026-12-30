@@ -1,3 +1,6 @@
+import { drape } from "./cloth";
+import { ground } from "./ground";
+import { stage } from "./clash";
 import { hero } from "./cast";
 import { champion } from "./champions";
 import { championRig } from "./championRig";
@@ -11,7 +14,7 @@ import {
   score,
   ease,
 } from "./motion";
-import { physicsHz } from "./physics";
+import { physicsHz, poseSize } from "./physics";
 import { rig, seams } from "./rig";
 import { type Fighter, type Replay, hz, stride, types } from "./battle.ts";
 const base = new T.Object3D(),
@@ -231,10 +234,92 @@ export function stance(
       (slash ? 0.096 * attack * facing : 0),
     "YXZ",
   );
+  // Rotate about the body centre while airborne. Keeping the pivot at
+  // the feet would swing a thrown victim in a second, much larger arc.
+  let gripWeight = 0,
+    hoist = 0,
+    flail = 0,
+    brace = 0;
+  const height = spec?.height ?? (k === 4 ? 3.58 : 1.8);
+  const extra = read(9, 0);
+  base.position.y += extra;
+  const pair = sheet?.pairs[i].find(
+    (e) => e.start <= time && time < (e.abort ?? e.end + 0.29),
+  );
+  if (pair && !dead) {
+    const { p, lock, letGo } = stage(pair, time);
+    const fade = 1 - ease(pair.end + 0.035, pair.end + 0.29, time);
+    const carrier = pair.from === i,
+      reverse = pair.kind === "reversal",
+      slip = pair.kind === "riposte";
+    const tossed = carrier === reverse,
+      air = pair.kind === "dive" || reverse;
+    const hold = lock * (1 - ease(0.0, 0.52, letGo));
+    const swing = Math.sin(p * Math.PI);
+    const drop = ease(0, 0.31, letGo) * (1 - ease(0.69, 1, letGo));
+    const punch = air ? ease(0.36, 0.52, p) * (1 - ease(0.54, 0.65, p)) : 0;
+    if (slip) {
+      brace = carrier ? ease(0, 0.28, p) * (1 - ease(0.55, 0.88, p)) : 0;
+      base.rotation.z += pair.hand * (carrier ? -0.59 : 0.24) * swing;
+      base.rotation.x += (carrier ? 0.39 : 0.27) * swing;
+      base.position.y -= carrier ? 0.165 * swing : 0;
+    } else {
+      const a = lock * fade;
+      gripWeight = carrier
+        ? hold * (1 - (reverse ? ease(0.37, 0.52, p) : 0))
+        : 0;
+      if (!carrier && reverse) gripWeight = ease(0.47, 0.59, p) * hold;
+      hoist =
+        (pair.kind === "slam" ? 1 : air ? 0.13 : 0.38) *
+        ease(0.05, 0.34, p) *
+        (1 - ease(0, 0.24, letGo));
+      flail = tossed
+        ? Math.max((carrier ? 0 : 0.54) * hold, ease(0, 0.15, letGo)) * fade
+        : 0;
+      brace = !carrier && air ? (1 - ease(0.36, 0.55, p)) * lock : 0;
+      const tumble = tossed ? ease(0, 1, letGo) * Math.PI * 2 * pair.hand : 0;
+      const smash = ease(0.69, 0.99, letGo);
+      const hook = air ? ease(0.21, 0.33, p) * (1 - ease(0.34, 0.44, p)) : 0;
+      const pitch = tossed
+        ? -0.37 * hold - 0.67 * punch - 1.34 * drop - 1.46 * smash
+        : 0.24 * hold + 0.52 * drop - 0.56 * hoist + 0.39 * punch - 0.45 * hook;
+      const roll = tossed
+        ? pair.hand * (hold * 0.38 + drop * 1.26)
+        : pair.hand * 0.26 * swing;
+      const dip = tossed ? height * 0.36 * smash : 0.052;
+      const weight = 1 - Math.min(1, a);
+      base.rotation.set(
+        base.rotation.x * weight + pitch * fade + tumble,
+        yaw,
+        base.rotation.z * weight + roll * fade,
+        "YXZ",
+      );
+      const centre = new T.Vector3(0, height * 0.53, 0);
+      const offset = centre
+        .clone()
+        .sub(centre.applyQuaternion(base.quaternion));
+      base.position.lerp(
+        new T.Vector3(x, extra - dip * fade * ease(0.88, 1, p), z).add(offset),
+        a,
+      );
+    }
+  }
+  if (!pair && extra > 0.03 && !dead && !spec?.flight) {
+    const f = ease(0.03, 1.26, extra);
+    flail = f;
+    base.rotation.z += 0.49 * f * Math.sin(3.1 * time + i);
+    base.rotation.x -= 0.69 * f;
+  }
   if (dead && ragdoll) {
-    base.position.set(x, 0, z);
+    base.position.set(
+      x,
+      (extra + (spec?.flight ?? 0) * flight) * (1 - ease(0, 0.13, death)),
+      z,
+    );
     base.rotation.set(0, yaw, 0);
   }
+  const floor = ground(replay, time, x, z);
+  base.position.y += floor * (1 - ease(0.16, 1.1, extra));
   base.updateMatrix();
 
   return {
@@ -242,16 +327,18 @@ export function stance(
     z,
     dead,
     death,
+    floor,
+    paired: [gripWeight, hoist, flail, brace],
     walk,
-    moving,
-    flight,
+    moving: pair ? 0 : moving,
+    flight: Math.max(flight, clamp(extra)),
     idle,
     wind,
     follow,
     facing,
     guard,
     reaction,
-    alt,
+    alt: pair ? 0 : alt,
     special,
     variant,
     attack,
@@ -269,6 +356,7 @@ type Group = {
   ids: number[];
   poses?: T.DataTexture;
   body?: T.InstancedMesh;
+  far?: T.InstancedMesh;
   gear?: T.InstancedMesh;
   horse?: T.InstancedMesh;
   driver?: T.InstancedMesh;
@@ -319,18 +407,25 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
     [...groups.values()].map(async (group) => {
       const { kind: k, side, ids } = group;
       const poses = (group.poses = new T.DataTexture(
-        new Float32Array(28 * ids.length),
-        7,
+        new Float32Array(poseSize * ids.length),
+        poseSize / 4,
         ids.length,
         T.RGBAFormat,
         T.FloatType,
       ));
       poses.needsUpdate = true;
       const spec = hero(k);
-      async function mesh(type: number) {
+      async function mesh(type: number, distant = false) {
         if (spec) {
-          const geo = champion(k);
-          for (const name of ["movement", "action", "gesture", "grip"])
+          const geo = champion(k, distant);
+          for (const name of [
+            "movement",
+            "action",
+            "gesture",
+            "grip",
+            "paired",
+            "drape",
+          ])
             geo.setAttribute(
               name,
               new T.InstancedBufferAttribute(
@@ -338,7 +433,10 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
                 4,
               ),
             );
-          const mat = new T.MeshStandardMaterial({
+          const mat = new T.MeshPhysicalMaterial({
+            sheen: 0.26,
+            sheenRoughness: 0.62,
+            sheenColor: 0x9698aa,
             vertexColors: true,
             side: T.DoubleSide,
           });
@@ -380,6 +478,8 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         return m;
       }
       group.body = await mesh(k);
+      if (spec && ids.length > 3 && !portrait && !disposed)
+        group.far = await mesh(k, true);
       if (k === 16)
         [group.horse, group.driver] = await Promise.all([mesh(17), mesh(15)]);
       if (disposed) return;
@@ -401,7 +501,19 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
       }
     }),
   );
-  function pose(time: number, replay?: Replay) {
+  const frustum = new T.Frustum(),
+    projection = new T.Matrix4(),
+    bound = new T.Sphere();
+  function pose(time: number, replay?: Replay, camera?: T.PerspectiveCamera) {
+    if (camera) {
+      camera.updateMatrixWorld();
+      frustum.setFromProjectionMatrix(
+        projection.multiplyMatrices(
+          camera.projectionMatrix,
+          camera.matrixWorldInverse,
+        ),
+      );
+    }
     const total = [0, 0];
     const sheet = replay ? score(replay, units) : null;
     occlusion.count = 0;
@@ -411,14 +523,19 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
       ids,
       poses,
       body,
+      far,
       gear,
       horse,
       driver,
       side,
     } of groups.values()) {
       const parts = [body, horse, driver, gear];
+      const all = far ? [...parts, far] : parts;
+      for (const m of all) if (m) m.count = 0;
       for (const [slot, i] of ids.entries()) {
         const {
+          floor,
+          paired,
           x,
           z,
           dead,
@@ -445,20 +562,38 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         if (!dead) total[side]++;
         if (!body) continue;
         const spec = hero(k);
+        if (spec && camera) {
+          bound.center.set(x, base.position.y + spec.height * 0.53, z);
+          bound.radius = spec.height * (dead ? 3.5 : 1.39) + 1.8;
+          if (!frustum.intersectsSphere(bound)) continue;
+        }
+        const selected =
+          far &&
+          camera &&
+          spec &&
+          base.position.distanceToSquared(camera.position) >
+            (spec.height * (units.length > 65 ? 6.1 : 9.1)) ** 2
+            ? far
+            : body;
+        parts[0] = selected;
+        const row = spec ? selected.count : slot;
         if (dead && ragdoll && poses) {
-          const frame = Math.min(ragdoll.length / 28 - 1, death * physicsHz);
-          const offset = Math.floor(frame) * 28,
-            next = Math.min(offset + 28, ragdoll.length - 28);
+          const frame = Math.min(
+            ragdoll.length / poseSize - 1,
+            death * physicsHz,
+          );
+          const offset = Math.floor(frame) * poseSize,
+            next = Math.min(offset + poseSize, ragdoll.length - poseSize);
           const data = poses.image.data as unknown as Float32Array;
-          for (let j = 0; j < 28; j++)
-            data[slot * 28 + j] =
+          for (let j = 0; j < poseSize; j++)
+            data[slot * poseSize + j] =
               ragdoll[offset + j] +
               (ragdoll[next + j] - ragdoll[offset + j]) * (frame % 1);
           poses.needsUpdate = true;
         }
         if (!portrait) {
           const radius = types[k].r;
-          pivot.position.set(x, 0.003, z);
+          pivot.position.set(x, floor + 0.013, z);
           pivot.rotation.set(0, base.rotation.y, 0);
           const size = (dead ? 2 : 1.47) * radius;
           pivot.scale.set(
@@ -472,7 +607,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         }
         if (!dead && !portrait) {
           const circle = circles[side];
-          pivot.position.set(x, 0.021, z);
+          pivot.position.set(x, floor + 0.06, z);
           pivot.rotation.set(0, 0, 0, "XYZ");
           pivot.scale.setScalar(types[k].r * (k === 10 ? 0.56 : 1.03));
           pivot.updateMatrix();
@@ -494,22 +629,45 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
             }
           } else {
             part.geometry.attributes.movement.setXYZW(
-              slot,
+              row,
               walk,
               part === driver ? 0 : moving,
               attack,
               idle,
             );
             part.geometry.attributes.gesture.setXYZW(
-              slot,
+              row,
               wind,
               follow,
               spec ? facing * (1 + special) : facing,
               guard ? reaction : -reaction,
             );
+            if (spec && part.geometry.userData.hasCape) {
+              const cloth = part.geometry.attributes.drape;
+              if (replay)
+                cloth.setXYZW(
+                  row,
+                  ...drape(
+                    replay.frames,
+                    i,
+                    time,
+                    base.rotation.y,
+                    spec.flight,
+                  ),
+                );
+              else cloth.setXYZW(row, 0, 0, 0, 0);
+            }
+            if (spec)
+              part.geometry.attributes.paired.setXYZW(
+                row,
+                paired[0],
+                paired[1],
+                paired[2],
+                paired[3],
+              );
             if (spec)
               part.geometry.attributes.grip.setXYZW(
-                slot,
+                row,
                 k,
                 spec.height,
                 spec.build,
@@ -517,16 +675,16 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
               );
             else
               part.geometry.attributes.grip.setXYZW(
-                slot,
+                row,
                 grip.x,
                 grip.y,
                 grip.z,
                 variant,
               );
             part.geometry.attributes.action.setXYZW(
-              slot,
+              row,
               alt > 0 ? -alt : death,
-              ragdoll ? -1 : i,
+              dead && ragdoll ? -1 - slot : i,
               spec
                 ? replay
                   ? 1 -
@@ -539,14 +697,18 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
           }
           pivot.updateMatrix();
           matrix.multiplyMatrices(base.matrix, pivot.matrix);
-          part.setMatrixAt(slot, matrix);
-          part.count = slot + 1;
+          part.setMatrixAt(row, matrix);
+          part.count = row + 1;
         }
       }
-      for (const part of parts)
-        if (part) {
+      for (const part of all)
+        if (part && part.count) {
           part.instanceMatrix.needsUpdate = true;
           if (part !== gear) {
+            if (part.geometry.userData.hasCape)
+              part.geometry.attributes.drape.needsUpdate = true;
+            if (part.geometry.attributes.paired)
+              part.geometry.attributes.paired.needsUpdate = true;
             part.geometry.attributes.movement.needsUpdate = true;
             part.geometry.attributes.action.needsUpdate = true;
             part.geometry.attributes.gesture.needsUpdate = true;
@@ -569,6 +731,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         ...circles,
         ...[...groups.values()].flatMap((g) => [
           g.body,
+          g.far,
           g.horse,
           g.driver,
           g.gear,

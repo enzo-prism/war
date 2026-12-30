@@ -82,6 +82,32 @@ export function direct(
   }
   const target = new T.CatmullRomCurve3(keys),
     position = new T.CatmullRomCurve3(eyes);
+  const dueling = units.length <= 4;
+  const shots: typeof replay.exchanges = [];
+  for (const e of replay.exchanges) {
+    if (
+      (e.abort && e.abort - e.start < 0.43) ||
+      (!dueling && e.kind === "riposte")
+    )
+      continue;
+    if (e.start < (shots.at(-1)?.end ?? -10) + (dueling ? 0.78 : 1.45))
+      continue;
+    shots.push(e);
+  }
+  function body(i: number, t: number) {
+    const k = i * stride,
+      n = Math.min(replay.frames.length - 1, Math.floor(t * hz)),
+      f = replay.frames[n],
+      next = replay.frames[n + 1] ?? f;
+    const read = (j: number) =>
+      f[k + j] + (next[k + j] - f[k + j]) * (t * hz - n);
+    const h = hero(units[i].kind);
+    return new T.Vector3(
+      read(0),
+      (h?.height ?? 1.95) * 0.57 + (h?.flight ?? 0) * read(8) + read(9),
+      read(1),
+    );
+  }
   return (t: number, camera: T.Camera, aim: T.Vector3) => {
     const f = Math.max(
       0,
@@ -94,7 +120,80 @@ export function direct(
       camera.position.lerp(initialEye, 1 - a);
       aim.lerp(initialLook, 1 - a);
     }
+    // Keep both fighters in frame during liftoff and lead a wall impact.
+    // All camera paths are sampled from replay time, including hard seeks.
+    if (units.length === 2) {
+      const a = body(0, t),
+        b = body(1, t);
+      const mid = a.clone().lerp(b, 0.5);
+      const f = ease(0, 1.04, t);
+      const side = camera.position.clone().sub(aim).normalize();
+      const dist = Math.max(
+        6.85,
+        a.distanceTo(b) * (wide ? 3.3 : 1.28) + 3.6,
+        ...units.map((u) => (hero(u.kind)?.height ?? 2) * 2.24),
+      );
+      aim.lerp(mid, f);
+      camera.position.lerp(mid.clone().addScaledVector(side, dist), f);
+    }
+    const shot = shots.find(
+      (e) => e.start - 0.42 < t && t < (e.abort ?? e.end) + 0.83,
+    );
+    if (shot) {
+      const e = shot,
+        stop = e.abort ?? e.end;
+      const u = (t - e.start) / (e.end - e.start),
+        r =
+          ease(e.start - 0.42, e.start + 0.18, t) *
+          (1 - ease(stop + 0.22, stop + 0.83, t));
+      const a = body(e.from, t),
+        b = body(e.to, t);
+      const released =
+        e.kind === "dive"
+          ? ease(0.57, 1, u)
+          : e.kind === "hurl"
+            ? ease(0.34, 0.96, u)
+            : 0;
+      const mid = a.clone().lerp(b, 0.5 + 0.24 * released);
+      const side = Math.atan2(
+        camera.position.x - aim.x,
+        camera.position.z - aim.z,
+      );
+      let theta = e.yaw + ((Math.sin(e.yaw) > 0 ? -1 : 1) * Math.PI) / 2;
+      theta += 0.31 * (u - 0.5);
+      const shortest = Math.atan2(
+        Math.sin(theta - side),
+        Math.cos(theta - side),
+      );
+      const h = Math.max(
+        ...[e.from, e.to].map(
+          (i) =>
+            hero(units[i].kind)?.height ?? (units[i].kind === 4 ? 3.6 : 1.94),
+        ),
+      );
+      const focus =
+        Math.max(h * 2.33, 5.4) + released * (wide ? 9 : 4.6) + (wide ? 2 : 0);
+      const v = camera.position.clone().sub(aim);
+      const ang = side + r * shortest;
+      const d = Math.hypot(v.x, v.z) * (1 - r) + focus * r;
+      aim.lerp(mid, r);
+      camera.position.set(
+        aim.x + Math.sin(ang) * d,
+        aim.y + v.y * (1 - r) + r * (0.71 + focus * 0.106 + released * 3.1),
+        aim.z + Math.cos(ang) * d,
+      );
+    }
     let force = 0;
+    for (const b of replay.failures) {
+      const age = t - b.time;
+      if (b.kind === "fuel" && age >= 0 && age < 0.47)
+        force = Math.max(force, 1.37 * (1 - age / 0.47) ** 2);
+    }
+    for (const w of replay.wrecks) {
+      const age = t - w.time;
+      if (age >= 0 && age < 0.5)
+        force = Math.max(force, 1.78 * (1 - age / 0.5) ** 2);
+    }
     for (const e of impulse) {
       const age = t - e.contact;
       if (age < 0 || age > 0.36) continue;

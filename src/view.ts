@@ -1,3 +1,5 @@
+import { scatter } from "./outposts";
+import { ruins } from "./ruins";
 import { hero } from "./cast";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -11,7 +13,7 @@ import { Sculpt, colors } from "./models";
 export function lights(scene: T.Scene) {
   const sun = new T.DirectionalLight("#ffe0b5", 3.15);
   sun.position.set(-27, 16, -8);
-  scene.add(new T.HemisphereLight("#dbedff", "#ffd5b5", 1.11), sun);
+  scene.add(new T.HemisphereLight("#ccdfff", "#c88d67", 0.91), sun, sun.target);
   return sun;
 }
 function standard(side: number) {
@@ -73,7 +75,7 @@ function standard(side: number) {
     },
   };
 }
-export function battlefield(canvas: HTMLCanvasElement) {
+export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(40, 1, 0.12, 490);
   const renderer = new T.WebGLRenderer({
@@ -91,11 +93,12 @@ export function battlefield(canvas: HTMLCanvasElement) {
   scene.add(rim);
   function lighting(index: number) {
     sun.color.set([0xffdfaf, 0xfff1dd, 0xffefbd][index]);
-    sun.intensity = [3.73, 2.69, 3.32][index];
+    sun.intensity = [4.26, 3.04, 4.05][index];
+    rim.intensity = [1.34, 1.04, 1.33][index];
     rim.color.set([0xffc987, 0xaddcff, 0xdbffa1][index]);
     scene.environmentIntensity = [0.65, 0.68, 0.52][index];
   }
-  lighting(0);
+  lighting(initialMap);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, {
@@ -106,7 +109,8 @@ export function battlefield(canvas: HTMLCanvasElement) {
     near: 0.1,
     far: 88,
   });
-  sun.shadow.normalBias = 0.028;
+  sun.shadow.normalBias = 0.014;
+  sun.shadow.radius = 2.2;
   sun.shadow.bias = -0.00034;
   const controls = new OrbitControls(camera, canvas);
   controls.maxPolarAngle = Math.PI * 0.488;
@@ -118,12 +122,14 @@ export function battlefield(canvas: HTMLCanvasElement) {
   controls.target.set(0, 1.65, 0);
   let units: Fighter[] = [],
     actors = armyMeshes(units, scene),
-    terrain = landscape(0, scene);
+    terrain = landscape(initialMap, scene);
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.11;
   const flags = [standard(0), standard(1)];
   flags.forEach((f) => scene.add(f.root));
-  let biome = 0;
+  let biome = initialMap,
+    buildings = ruins(scene, biome, units),
+    objects = scatter(scene, units, biome);
   const updateFx = effects(scene);
   const keys = new Set<string>(),
     dir = new T.Vector3();
@@ -164,13 +170,14 @@ export function battlefield(canvas: HTMLCanvasElement) {
     const spec = hero(u.kind);
     return new T.Vector3(
       f ? read(i * stride) : u.x,
-      spec
-        ? spec.height * 0.65 + spec.flight * (f ? read(i * stride + 8) : 0.27)
-        : u.kind === 10
-          ? 5 - 2.19 * read(i * stride + 8)
-          : u.kind === 4 || u.kind === 5
-            ? 1.95
-            : 1.13,
+      read(i * stride + 9) +
+        (spec
+          ? spec.height * 0.65 + spec.flight * (f ? read(i * stride + 8) : 0.27)
+          : u.kind === 10
+            ? 5 - 2.19 * read(i * stride + 8)
+            : u.kind === 4 || u.kind === 5
+              ? 1.95
+              : 1.13),
       f ? read(i * stride + 1) : u.z,
     );
   }
@@ -263,6 +270,10 @@ export function battlefield(canvas: HTMLCanvasElement) {
   function arrange(list: Fighter[]) {
     terrain.fit(Math.max(14, ...list.map((u) => Math.hypot(u.x, u.z) + 1)));
     actors.dispose();
+    buildings.dispose();
+    objects.dispose();
+    buildings = ruins(scene, biome, list);
+    objects = scatter(scene, list, biome);
     units = list;
     actors = armyMeshes(units, scene);
     flags.forEach(({ root }, s) => {
@@ -301,7 +312,7 @@ export function battlefield(canvas: HTMLCanvasElement) {
     camera.position.add(dir);
     controls.target.clamp(
       new T.Vector3(-86, 0.15, -86),
-      new T.Vector3(86, 9, 86),
+      new T.Vector3(86, 17, 86),
     );
     controls.update();
     if (scene.fog instanceof T.Fog) {
@@ -309,11 +320,39 @@ export function battlefield(canvas: HTMLCanvasElement) {
       scene.fog.near = 31 + limit;
       scene.fog.far = 128 + limit;
     }
-    const totals = actors.pose(time, replay);
+    const totals = actors.pose(time, replay, camera);
     updateFx(time, replay, units, biome);
-    terrain.animate(time);
-    flags.forEach((f) => f.wave(time));
-    lens.draw(scene, delta);
+    terrain.animate(time, replay);
+    buildings.update(time, replay, camera, controls.target);
+    objects.update(time, replay, camera, controls.target);
+    flags.forEach((f, s) => {
+      f.root.visible =
+        units.some((u) => u.side === s) &&
+        (!replay ||
+          (camera.position.distanceTo(f.root.position) > 10 &&
+            controls.target.distanceTo(f.root.position) > 6));
+      f.wave(time);
+    });
+    // Snap the shadow projection to a light-space texel so camera movement
+    // doesn't make shadows crawl over faces and small armor details.
+    const radius = Math.min(
+      39,
+      Math.max(9, Math.ceil(controls.getDistance() * 0.89)),
+    );
+    const sh = sun.shadow.camera;
+    if (sh.right !== radius) {
+      sh.left = sh.bottom = -radius;
+      sh.right = sh.top = radius;
+      sh.updateProjectionMatrix();
+    }
+    const unit = (radius * 2) / 2048;
+    sun.target.position
+      .copy(controls.target)
+      .divideScalar(unit)
+      .round()
+      .multiplyScalar(unit);
+    sun.position.set(-19, [15, 21, 23][biome], -26).add(sun.target.position);
+    lens.draw(scene, delta, controls.getDistance(), biome);
     return totals;
   }
   return {
@@ -323,14 +362,34 @@ export function battlefield(canvas: HTMLCanvasElement) {
     camera,
     home,
     focus,
+    impact(point: { x: number; y: number; z: number }) {
+      rail = undefined;
+      follow = -1;
+      controls.target.set(point.x, Math.max(1.15, point.y * 0.68), point.z);
+      const factor = camera.aspect < 0.84 ? 1.56 : 1;
+      camera.position
+        .copy(controls.target)
+        .add(
+          new T.Vector3(
+            -Math.sign(point.x || 1) * 5.9,
+            3.91,
+            7.48,
+          ).multiplyScalar(factor),
+        );
+      controls.update();
+    },
     tracked: () => follow,
-    ready: () => Promise.all([terrain.ready, actors.ready]),
+    ready: () => Promise.all([terrain.ready, actors.ready, objects.ready]),
     arrange,
     render,
     map(i: number) {
       biome = i;
       lighting(i);
       terrain.dispose();
+      buildings.dispose();
+      objects.dispose();
+      buildings = ruins(scene, biome, units);
+      objects = scatter(scene, units, biome);
       terrain = landscape(i, scene);
       terrain.fit(Math.max(14, ...units.map((u) => Math.hypot(u.x, u.z) + 1)));
       home();

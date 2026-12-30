@@ -349,6 +349,34 @@ export function mix(
   )
     voice("hooves", 0.24, 0.98);
   if (before < 1 && time >= 1 && units.length > 12) voice("mass", 0.175, 0.96);
+  for (const b of replay.failures) {
+    const cue = b.time + (b.kind === "tree" ? 0.67 : 0);
+    if (cue <= before || cue > time) continue;
+    const d = Math.hypot(b.x - camera.position.x, b.z - camera.position.z),
+      vol = Math.min(1, 13 / (d + 1));
+    if (b.kind === "fuel") {
+      voice("blast", vol * 0.6, 0.87);
+      voice("flame", vol * 0.31, 1.1, 0, 0.17, 1.76);
+    } else if (b.kind === "tree") voice("thud", vol * 0.27, 0.55);
+    else voice("rubble", vol * 0.29, 1.23);
+  }
+  for (const w of replay.wrecks) {
+    if (before < w.time && time >= w.time) {
+      const stereo = Math.sin(
+        Math.atan2(w.x - camera.position.x, w.z - camera.position.z) -
+          camera.rotation.y,
+      );
+      voice("rubble", 0.52, 0.69, stereo * 0.55);
+      voice("blast", 0.32, 0.67, stereo * 0.51, 0.042, 0.56);
+    }
+  }
+  for (const e of replay.exchanges) {
+    const cue = e.start + (e.end - e.start) * (e.kind === "hurl" ? 0.42 : 0.65);
+    if (before < cue && time >= cue)
+      voice("cut", 0.34, e.kind === "riposte" ? 1.32 : 0.62);
+    if (before < e.end && time >= e.end && !e.abort && e.kind !== "riposte")
+      voice("thud", 0.63, 0.57);
+  }
   for (const a of score(replay, units).events) {
     if (a.start > time + 1) break;
     const strike = melee(a.kind) ? a.release - 0.118 : a.release;

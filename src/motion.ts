@@ -1,3 +1,4 @@
+import { type Exchange } from "./clash.ts";
 import { hero } from "./cast.ts";
 // All poses are sampled in battle seconds, including the preparation before
 // a simulated hit. Scrubbing never needs to replay an animation mixer.
@@ -46,7 +47,12 @@ export type Strike = {
   dz: number;
   strength: number;
 };
-export type Score = { out: Strike[][]; incoming: Strike[][]; events: Strike[] };
+export type Score = {
+  pairs: Exchange[][];
+  out: Strike[][];
+  incoming: Strike[][];
+  events: Strike[];
+};
 const library = new WeakMap<Replay, Score>();
 export function score(replay: Replay, units: Fighter[]) {
   const cached = library.get(replay);
@@ -66,7 +72,8 @@ export function score(replay: Replay, units: Fighter[]) {
       contact = tick / hz;
     const landed = hit.applied !== undefined && !hit.evade;
     const prev = out[from].at(-1);
-    const primary = prev?.hit.launch !== launch;
+    const primary =
+      hit.technique !== "environment" && prev?.hit.launch !== launch;
     const release = melee(k)
       ? contact
       : launch +
@@ -74,8 +81,8 @@ export function score(replay: Replay, units: Fighter[]) {
           (contact - launch) * 0.45,
           k === 11 ? 0.47 : k === 2 ? 0.105 : k === 10 ? 0.055 : 0.019,
         );
-    const x = f[to * stride],
-      z = f[to * stride + 1];
+    const x = hit.miss?.[0] ?? f[to * stride],
+      z = hit.miss?.[1] ?? f[to * stride + 1];
     const rx = x - hit.x,
       rz = z - hit.z,
       d = Math.hypot(rx, rz) || 1;
@@ -89,7 +96,9 @@ export function score(replay: Replay, units: Fighter[]) {
         ([0, 1, 15].includes(victim) &&
           melee(k) &&
           (tick + from + to) % 4 === 0));
-    const variant = primary ? (out[from].length + from * 7) % 3 : prev!.variant;
+    const variant = primary
+      ? (out[from].length + from * 7) % 3
+      : (prev?.variant ?? 0);
     const radius = Math.min(types[victim].r * 0.74, d * 0.45);
     const target = hero(victim);
     const y = target
@@ -126,7 +135,7 @@ export function score(replay: Replay, units: Fighter[]) {
       primary,
       guarded,
       x: x - dx * radius,
-      y,
+      y: y + (hit.miss?.[2] ?? f[to * stride + 9]),
       z: z - dz * radius,
       dx,
       dz,
@@ -154,7 +163,12 @@ export function score(replay: Replay, units: Fighter[]) {
       if (a.end > b.start)
         a.end = b.start = a.release + (b.release - a.release) * 0.49;
     }
-  const result = { out, incoming, events };
+  const pairs = units.map(() => [] as Exchange[]);
+  for (const e of replay.exchanges) {
+    pairs[e.from].push(e);
+    pairs[e.to].push(e);
+  }
+  const result = { out, incoming, events, pairs };
   library.set(replay, result);
   return result;
 }

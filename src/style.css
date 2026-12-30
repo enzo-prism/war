@@ -1407,3 +1407,48 @@ dialog.picker[open] {
     height: 70px;
   }
 }
+#impact {
+  position: fixed;
+  right: 2.1vw;
+  top: 84px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  color: var(--gold);
+  font: 700 16px var(--display);
+  padding: 8px 13px;
+}
+#impact svg {
+  width: 16px;
+  height: 17px;
+}
+#impact:hover {
+  border-color: var(--gold);
+}
+@media (max-width: 760px) {
+  #impact {
+    top: 75px;
+    right: 12px;
+    padding: 9px;
+  }
+  #impact span {
+    display: none;
+  }
+}
+
+@media (max-width: 660px) {
+  #impact {
+    top: auto;
+    right: 14px;
+    bottom: 136px;
+    width: 37px;
+    height: 37px;
+  }
+}
+@media (max-width: 660px) and (max-height: 420px) {
+  #impact {
+    right: auto;
+    left: 13px;
+    top: 74px;
+    bottom: auto;
+  }
+}

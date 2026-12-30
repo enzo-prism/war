@@ -105,8 +105,8 @@ const kit: Record<string, string[]> = {
   ollie: [A, "1c382c", "6c4026", "673620", "6a3f1e", F, H],
   kara: [W, B, R, F, Y, F, H, R],
 };
-export function atlasModel(k: number) {
-  const g = new Gear();
+export function atlasModel(k: number, distant = false) {
+  const g = new Gear(distant);
   const { id, build: b } = hero(k)!;
   if (k >= 57 && k <= 66) return mech(g, id, b);
   const [body, short, boot, glove, belt, skin, hair, cape] = kit[id];
@@ -217,17 +217,7 @@ export function atlasModel(k: number) {
         0.028,
       );
     g.part = s < 0 ? 2 : 3;
-    g.egg(arm, x, 1.366, 0.013, 0.095 * bulk, 0.205, 0.103 * bulk);
-    g.egg(
-      is("logan jean") ? B : id === "tony" ? body : arm,
-      x * 0.957,
-      1.498,
-      0,
-      0.119 * bulk,
-      0.132 * bulk,
-      0.123 * bulk,
-    );
-    g.egg(arm, x, 1.33, 0.041, 0.095 * bulk, 0.146, 0.096 * bulk);
+    g.arm(arm, is("logan jean") ? B : id === "tony" ? body : arm, x, bulk);
     if (is("scott widow steve jean"))
       g.rod(belt, [x, 1.362, 0], [x, 1.402, 0], 0.106 * bulk, 0.108 * bulk);
     if (id === "peter")
@@ -401,6 +391,7 @@ export function atlasModel(k: number) {
       [0.468, 0.086 * b, 0.093, l],
       [0.512, 0.072 * b, 0.078, l],
     ]);
+    if (!giant) g.bootDetails(boot, l, b);
     g.egg(boot, l, 0.073, 0.065, 0.083 * b, 0.074, giant ? 0.189 : 0.149);
     if (!giant)
       g.rod(boot, [l, 0.425, 0], [l, 0.481, 0], 0.09 * b, 0.095 * b, 14);

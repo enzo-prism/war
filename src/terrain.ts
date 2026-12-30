@@ -1,3 +1,5 @@
+import { excavate } from "./ground";
+import type { Replay } from "./battle";
 import * as T from "three";
 import { cliff, surface, scrub } from "./surface";
 import { model } from "./models";
@@ -90,7 +92,16 @@ export function landscape(idx: number, scene: T.Scene) {
       Math.sin(z * 0.42) * 0.22 +
       0.63 * Math.sin(x * 0.178 - z * 0.264) +
       0.052 * Math.sin(3 * x + z));
+  // Spend resolution on the battlefield instead of the distant horizon.
+  const refine = (v: number) =>
+    Math.sign(v) *
+    (Math.abs(v) < 105
+      ? Math.abs(v) * 0.18
+      : 18.9 + (Math.abs(v) - 105) * 2.722);
   for (let i = 0; i < p.count; i++) {
+    p.setX(i, refine(p.getX(i)));
+    p.setZ(i, refine(p.getZ(i)));
+    g.attributes.uv.setXY(i, 0.5 + p.getX(i) / 310, 0.5 - p.getZ(i) / 310);
     const x = p.getX(i),
       z = p.getZ(i);
     p.setY(i, elev(x, z) - 0.018);
@@ -103,7 +114,8 @@ export function landscape(idx: number, scene: T.Scene) {
   }
   g.setAttribute("color", new T.Float32BufferAttribute(c, 3));
   g.computeVertexNormals();
-  const floor = new T.Mesh(g, mat);
+  const floor = new T.Mesh(g, mat),
+    deform = excavate(g);
   floor.receiveShadow = true;
   world.add(floor, props);
   const groups = new Map<number, T.Matrix4[]>();
@@ -226,7 +238,8 @@ export function landscape(idx: number, scene: T.Scene) {
       mat.normalMap!.repeat.setScalar(37 * n);
       scene.fog = new T.Fog(haze, 31 * n, (jungle ? 90 : 140) * n);
     },
-    animate(t: number) {
+    animate(t: number, replay?: Replay) {
+      deform(replay, t, floor.scale.x);
       time.value = t;
       flecks.position.x = Math.sin(t * 0.31) * 2;
       flecks.position.y = snow ? 0 : Math.sin(t * 0.57);

@@ -4,6 +4,12 @@
 
 A two-army 3D battle simulator for the browser. Send a Spartan phalanx against WWII tanks, put a dragon over a cavalry charge, or roll the dice for two surprise armies. Each side can field 100 units drawn from 77 types.
 
+## Watch a tower fall
+
+[Open Omni-Man vs Invincible in the jungle](https://war-battlefield.vercel.app/?duel=nolan,mark&map=jungle&seed=2223). Press **Start War**, pick **0.25×** and watch the opening lift, answering hook and wall impact. Pause and press **I** to inspect a collapse. Orbit the debris and scrub back through the wall. **C** restores the cinematic camera.
+
+To share a lineup, use `?duel=nolan,mark` or a preset below. An optional `map` accepts `desert`, `snow` or `jungle`. A `seed` from 0 through 4294967295 fixes the first battle after loading the link. A new battle from Setup rolls a fresh seed. Reproducibility depends on the game version and the lineup.
+
 ## Matchups
 
 Choose **Matchups** to load a full 10-on-10 battle. For a duel, use the two selectors under **Head to head**. This panel shows base health, damage, reach, the signature move and one relevant interaction for each side. The simulation also considers attack timing, support, positioning and wounds.
@@ -43,6 +49,7 @@ Try sending Anissa after a firing line, keeping Argall close to your front rank 
 | Mute all audio | Speaker in the upper right |
 | Reset camera | R or the circular arrow |
 | Pause or resume | Space |
+| Jump to a collapse or fuel explosion | I or Next impact when available |
 | Jump one second | Left or right arrow |
 
 The cinematic camera starts automatically unless you switch it off or request reduced motion on your device. The soundtrack starts after interaction and plays independently of replay speed. Pausing and seeking silence the fight effects.
@@ -65,17 +72,19 @@ Deploy the generated `dist` directory as a static site. Vercel can import the re
 ## How the simulation works
 
 - `src/battle.ts` advances targeting, movement, pair separation, weapon cooldowns, projectile travel and damage at 15 fixed simulation ticks per second. A worker computes the full timeline before playback. Elimination wins, simultaneous elimination or reaching the three-minute limit with both sides alive is a draw.
-- `src/physics.ts` computes constrained infantry falls with gravity, joint separation and ground friction at 30 Hz. Replays interpolate saved positions. Vehicles and creatures use procedural death animations.
+- `src/physics.ts` computes eleven-point humanoid falls with gravity, joint separation and ground friction at 30 Hz. Replays interpolate saved positions. Vehicles and creatures use procedural death animations.
+- `src/clash.ts` coordinates grabs, throws, reversals, aerial takedowns and counters. `src/powers.ts` defines 60 additional signature attacks and their target-dependent effects.
+- `src/destruction.ts` schedules shock propagation and secondary failures. `src/ruins.ts` builds structures from separate pieces. `src/fracture.ts` precomputes 24 Hz fragment motion with angular velocity, mass-weighted collisions and ground friction. `src/ground.ts` updates only the affected regions of the ground mesh.
 - `src/actors.ts` and `src/rig.ts` batch models by team and type, then animate them with vertex weights and per-instance attributes. Animation and effects run on replay time so you can inspect a paused impact from another angle.
-- `src/cast.ts` defines the six extra factions. `src/affinity.ts` calculates pair interactions. `src/atlasModels.ts` and `src/mech.ts` build the four newest teams. `src/champions.ts`, `src/faces.ts` and `src/sculpt.ts` build procedural meshes. `src/championRig.ts` animates the mesh sections, capes and braid for both visible and shadow passes.
+- `src/cast.ts` defines the six extra factions. `src/affinity.ts` calculates pair interactions. `src/atlasModels.ts` and `src/mech.ts` build the four newest teams. `src/champions.ts`, `src/faces.ts` and `src/sculpt.ts` build procedural meshes. `src/championRig.ts` animates the mesh sections, capes and braid for both visible and shadow passes. `src/cloth.ts` samples recent motion for delayed fabric response. Distant champions use reduced meshes.
 - `src/motion.ts` uses resolved simulation ticks to time attacks, reactions, weapon poses and effects. `src/weights.ts` finds the hands in the model topology. The vertex shader solves elbow positions for the moving grips.
 - `src/effects.ts` samples projectile flights, flames, sparks and debris. `src/ribbons.ts` reconstructs the blade path at twelve points from the same transforms as the weapon.
 - `src/terrain.ts` and `src/surface.ts` layer normal maps, project rock textures and animate ground cover. Maps share combat rules. Terrain around the arena is decorative.
-- `src/film.ts` uses floating-point targets when available for depth-based occlusion, bloom, antialiasing and grading. The renderer falls back to direct rendering on other devices. `src/director.ts` frames the action using replay-time camera paths.
+- `src/film.ts` uses floating-point targets when available for depth-based occlusion, depth of field, antialiasing and map-specific grading. Bloom and light shafts share a reduced-resolution pass. The renderer falls back to direct rendering on other devices. `src/director.ts` frames the action using replay-time camera paths.
 - `src/audio.ts` places sounds relative to the camera, limits concurrent effects and ducks music under heavy impacts. See [asset credits](ASSETS.md) for audio provenance.
 - `src/main.ts` controls setup, playback, keyboard shortcuts and results.
 
-Units use a meter-based scale. Human height is around 1.8 m, with allowances for headgear and stance. The tank is approximately six meters long. Fantasy creatures use authored sizes. Costumes, weapons and tactics are game approximations. Collision uses ground footprints, including for low-flying units. Ranged attacks resolve against the chosen target after a travel delay. This is a sandbox with stylized physics and procedurally animated models.
+Units use a meter-based scale. Human height is around 1.8 m, with allowances for headgear and stance. The tank is approximately six meters long. Fantasy creatures use authored sizes. Costumes, weapons and tactics are game approximations. Ground movement uses footprints. Launch height affects melee reach, throws and collisions. Fragments use approximate contacts and each collapse has a limited simulation window. Ranged attacks resolve against the chosen target after a travel delay. This is a sandbox with stylized physics and procedurally animated models.
 
 ## License
 

@@ -13,6 +13,11 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
     type: T.HalfFloatType,
     depthBuffer: false,
   });
+  const haze = glow.clone();
+  const focus = { value: 18 },
+    biome = { value: 0 },
+    sunUV = { value: new T.Vector3() },
+    axis = new T.Vector3();
   const px = new T.Vector2(),
     scene = new T.Scene(),
     lens = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -21,8 +26,12 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
       uniforms: {
         frame: { value: world.texture },
         bloom: { value: glow.texture },
+        mist: { value: haze.texture },
         zBuf: { value: depth },
         pixel: { value: px },
+        focus,
+        biome,
+        sunUV,
         near: { value: camera.near },
         far: { value: camera.far },
       },
@@ -32,8 +41,8 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
       depthWrite: false,
       fragmentShader:
         `varying vec2 st;
- uniform sampler2D frame,bloom,zBuf;
- uniform vec2 pixel;
+ uniform sampler2D frame,bloom,zBuf,mist;
+ uniform vec2 pixel;uniform float focus,biome;uniform vec3 sunUV;
  uniform float near,far;
  ` + code,
     });
@@ -45,11 +54,54 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
     vec3 c=texture2D(frame,st+p*pixel*1.6).rgb;
     sum+=min(vec3(9.),max(c-.87,vec3(0.)));
   }
-  gl_FragColor=vec4(sum/9.,1.);
+  // Store the sun visibility mask alongside HDR highlights.
+  float z=texture2D(zBuf,st).r;
+  float d=(near*far)/(far-z*(far-near));
+  gl_FragColor=vec4(sum/9.,smoothstep(34.,155.,d));
+ }`);
+  // Broad scattering and bloom change slowly across the image. Integrate
+  // at quarter dimensions and upsample once, keeping edges at full size.
+  const scatter = shader(`
+ void main(){
+  vec3 glow=vec3(0.);
+  for(int i=0;i<12;i++){
+   float theta=float(i)*2.4;
+   vec2 tap=vec2(cos(theta),sin(theta))*(2.+float(i)*1.38)*pixel;
+   glow+=texture2D(bloom,st+tap).rgb;
+  }
+  float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  vec2 path=sunUV.xy-st;
+  float scatter=0.;
+  if(sunUV.z>.001){
+    for(int k=0;k<20;k++){
+      vec2 tap=st+path*(float(k)+grain)*.041;
+      float border=min(min(tap.x,tap.y),min(1.-tap.x,1.-tap.y));
+      scatter+=texture2D(bloom,tap).a*smoothstep(.0,.069,border);
+    }
+
+  }
+  gl_FragColor=vec4(glow,scatter);
  }`);
   const finish = shader(`
  float distanceAt(vec2 p){return (near*far)/(far-texture2D(zBuf,p).r*(far-near));}
  vec3 sampleAt(vec2 p){return texture2D(frame,p).rgb;}
+ // Golden-angle aperture. Discard samples in front of the focus plane
+ // to keep silhouettes sharp when a cape crosses a distant highlight.
+ vec3 lensBlur(vec3 c,float d){
+   float coc=clamp((d-focus*1.24)/d,0.,1.)*min(1.,8./focus)*min(7.,.007/pixel.y);
+   if(coc<.6)return c;
+   vec3 sum=c;
+   float total=1.;
+   vec2 v=vec2(.71,.704);
+   for(int i=0;i<14;i++){
+     vec2 uv=st+v*pixel*coc*sqrt((float(i)+.5)/14.);
+     float z=distanceAt(uv);
+     float w=smoothstep(focus*1.03,focus*1.56,z);
+     sum+=sampleAt(uv)*w;total+=w;
+     v=mat2(-.737,.676,-.676,-.737)*v;
+   }
+   return sum/total;
+ }
  float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
  // Compare depth slopes on opposite sides so a flat tilted plane
  // doesn't darken itself, and reject unrelated foreground silhouettes.
@@ -67,31 +119,36 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
     c=mix(c,.5*(sampleAt(st+along*.84)+sampleAt(st-along*.84)),.66);
   }
   float d=distanceAt(st);
+  c=lensBlur(c,d);
   if(d<85.){
    float ao=0.;
    vec2 spoke=vec2(.89,.46);
-   for(int i=0;i<6;i++){
-    float radius=(1.55+float(i*i)*.51)*min(1.,28./d);
+   for(int i=0;i<8;i++){
+    float radius=(1.55+float(i*i)*.72)*min(1.,23./d);
     vec2 delta=spoke*pixel*radius;
     float scale=.728*radius*pixel.y*d;
     ao+=max(0.,horizon(delta,d,scale)+horizon(-delta,d,scale)-.065);
     spoke=mat2(-.737,.676,-.676,-.737)*spoke;
    }
-   c*=max(.48,1.-ao*.113);
+   c*=max(.37,1.-ao*.154);
   }
-  vec3 glow=vec3(0.);
-  for(int i=0;i<12;i++){
-   float theta=float(i)*2.4;
-   vec2 tap=vec2(cos(theta),sin(theta))*(2.+float(i)*1.38)*pixel;
-   glow+=texture2D(bloom,st+tap).rgb;
-  }
+  vec4 haze=texture2D(mist,st);
+  vec3 glow=haze.rgb;
   vec2 screen=st-.5;
-  c=(c+glow*.019)*(1.075-.63*dot(screen,screen));
-  c=mix(vec3(luma(c)),c,1.074);
+  vec3 solar=biome<.5?vec3(1.,.62,.32):biome<1.5?vec3(.87,.91,1.):vec3(1.,.79,.39);
+  float bright=luma(c);
+  float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  vec2 path=sunUV.xy-st;
+  c+=solar*haze.a*sunUV.z*(.019/(.54+dot(path,path)));
+  vec3 shadows=biome<.5?vec3(.76,.83,.95):biome<1.5?vec3(.69,.8,.97):vec3(.68,.85,.91);
+  c*=mix(shadows,vec3(1.),smoothstep(.005,.46,bright));
+  c+=solar*min(.121,.0024*d)*smoothstep(6.,28.,d);
+  c=(c+glow*.018)*(1.068-.74*dot(screen,screen));
+  c=mix(vec3(luma(c)),c,.975);
   gl_FragColor=vec4(max(c,0.),1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  gl_FragColor.rgb=clamp((gl_FragColor.rgb-.43)*1.047+.43,0.,1.);
+  gl_FragColor.rgb=clamp((gl_FragColor.rgb-.43)*1.085+.43+.012*(grain-.5),0.,1.);
  }`);
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), finish);
   quad.frustumCulled = false;
@@ -107,6 +164,7 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
     renderer.getDrawingBufferSize(px);
     world.setSize(px.x, px.y);
     glow.setSize(Math.ceil(px.x / 4), Math.ceil(px.y / 4));
+    haze.setSize(glow.width, glow.height);
     px.set(1 / px.x, 1 / px.y);
   }
   return {
@@ -118,7 +176,18 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
       );
       resolution(limit);
     },
-    draw(s: T.Scene, dt: number) {
+    draw(s: T.Scene, dt: number, distance: number, map: number) {
+      focus.value = distance;
+      biome.value = map;
+      const dir = sunUV.value.set(-0.47, 0.17, -1).normalize();
+      const dot = dir.dot(camera.getWorldDirection(axis));
+      dir.add(camera.position).project(camera);
+      dir.set(
+        dir.x * 0.5 + 0.5,
+        dir.y * 0.5 + 0.5,
+        T.MathUtils.smoothstep(dot, 0.59, 0.985),
+      );
+
       if (dt > 0 && dt < 0.16) {
         frames++;
         elapsed += dt;
@@ -139,6 +208,9 @@ export function film(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
       renderer.render(s, camera);
       renderer.setRenderTarget(glow);
       quad.material = extract;
+      renderer.render(scene, lens);
+      renderer.setRenderTarget(haze);
+      quad.material = scatter;
       renderer.render(scene, lens);
       renderer.setRenderTarget(null);
       quad.material = finish;

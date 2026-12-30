@@ -8,13 +8,13 @@ export function championRig(mat: T.Material, poses: T.DataTexture) {
     s.uniforms.falls = { value: poses };
     s.vertexShader =
       `
-   attribute vec4 movement,action,gesture,grip;
+   attribute vec4 movement,action,gesture,grip,paired,drape;
    attribute vec2 section;
    uniform highp sampler2D falls;
    varying vec4 patina;
-   varying vec3 fiber;
+   varying vec3 fiber;varying float sectionId;
    mat2 spin(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
-   vec4 joint(int i){return texelFetch(falls,ivec2(i,gl_InstanceID),0);}
+   vec4 joint(int i){return texelFetch(falls,ivec2(i,int(-action.y-1.)),0);}
    vec3 orient(vec3 p,vec3 a,vec3 b){
     a=normalize(a);b=normalize(b);vec3 axis=cross(a,b);
     return p+cross(axis,p)+cross(axis,cross(axis,p))/max(.001,1.+dot(a,b));
@@ -70,6 +70,8 @@ export function championRig(mat: T.Material, poses: T.DataTexture) {
     float twist=side*(ranged?.16:actor==23||actor==32?.88:actor==30?.7:.42)*sweep+stepCycle*.11;
     if(actor==24)twist+=side*.42*follow;
     if(!ranged)twist+=side*(.55*hook-.31*drive-.21*upper);
+    float grasp=paired.x, hoist=paired.y, thrown=paired.z, slip=paired.w;
+    twist*=1.-grasp;
     if(part==12||part==13){
      vec3 hinge=vec3(.128*hand,1.51,-.17)*loc;
      p-=hinge;
@@ -79,9 +81,13 @@ export function championRig(mat: T.Material, poses: T.DataTexture) {
     }
     if(part==10){
       float f=clamp((1.591-position.y)*.79,0.,1.);
-      p.z-=loc*f*(.08+run*.36+.24*air+.161*sin(position.x*9.+walk+idle*1.4));
-      p.y+=loc*f*f*(run*.48+.33*air+.16*attack);
-      p.x+=loc*f*(idle*.16+twist*.39);
+      vec2 gust=mix(drape.xy,drape.zw,smoothstep(.05,.99,f));
+      float wave=sin(position.x*8.+walk*.52+idle*2.1-5.1*f);
+      float bend=(.055+gust.y+.12*air+.10*wave+.076*attack)*smoothstep(.0,.77,f);
+      vec2 pivot=vec2(1.59,-.14)*loc;
+      p.yz=spin(bend)*(p.yz-pivot)+pivot;
+      p.xy=spin(gust.x*f)*(p.xy-vec2(0.,pivot.x))+vec2(0.,pivot.x);
+      p.x+=loc*f*(idle*.115+twist*.33);
     }
     if(part==11){
       vec3 root=vec3(0.,1.94,-.14)*loc;
@@ -156,6 +162,15 @@ export function championRig(mat: T.Material, poses: T.DataTexture) {
         bend=mix(bend,-1.89,gesture.w);
         fan=mix(fan,-.22,gesture.w);
       }
+      shoulder=mix(shoulder,-1.43-hoist*1.23-.29*hand*attack,grasp);
+      bend=mix(bend,-.37-.14*hand,grasp);
+      fan=mix(fan,-.095,grasp);
+      shoulder=mix(shoulder,.73*hand-1.54+.44*idle,thrown);
+      bend=mix(bend,-.85-.46*hand,thrown);
+      fan=mix(fan,1.15+.28*idle,thrown);
+      shoulder=mix(shoulder,-.94+.56*hand,slip);
+      bend=mix(bend,-1.89,slip);
+      fan=mix(fan,-.4,slip);
       vec3 origin=loc*vec3(.304*b*hand,1.51,0.);
       p-=origin;
       if(part>=4){
@@ -165,14 +180,14 @@ export function championRig(mat: T.Material, poses: T.DataTexture) {
       }
       p.xy=spin(hand*fan)*p.xy;
       p.yz=spin(shoulder)*p.yz;
-      p.xz=spin(hand*(arm*.43+cock*.18))*p.xz;
+      p.xz=spin(hand*((arm*.43+cock*.18)*(1.-grasp)+.081*grasp))*p.xz;
       p+=origin;
     }
     if(part>=6&&part<=9){
      p.y-=loc*.943;
      if(part>=8){
       p.y+=.428*loc;
-      p.yz=spin(.067+.82*max(0.,hand*cos(walk))*run+.57*air+.28*wind)*p.yz;
+      p.yz=spin(.067+.82*max(0.,hand*cos(walk))*run+.57*air+.28*wind+.83*thrown+.56*slip+.27*grasp)*p.yz;
       p.y-=.428*loc;
      }
      float stepAngle=mix(.59*hand*stepCycle-.052,.22+hand*.4,air);
@@ -180,6 +195,7 @@ export function championRig(mat: T.Material, poses: T.DataTexture) {
      if(actor==22||actor==30||beast)stepAngle+=hand*.51*wind;
      if((dash||actor==44||actor==52)&&hand==side)stepAngle-=1.33*attack;
      if(actor==70)stepAngle+=.57*hand*stepCycle;
+     stepAngle+=(-.63+.57*hand)*thrown+(.53*hand-.44)*slip+grasp*(hand*.46-.27);
      p.yz=spin(stepAngle+hand*.065*(1.-run)+.19*side*hand*attack-.18*wind)*p.yz;
      p.x+=loc*hand*.057;
      p.y+=loc*.943;
@@ -198,18 +214,26 @@ export function championRig(mat: T.Material, poses: T.DataTexture) {
     }
     if(age>0.&&action.y<0.){
       vec3 hip=joint(0).xyz,chest=joint(1).xyz;
-      vec3 rest=position*.5;
-      vec3 fallen=hip+orient(rest-vec3(0.,.462,0.),vec3(0.,1.,0.),chest-hip);
-      if(part==1||part==11)fallen=joint(2).xyz+orient(rest-vec3(0.,.93,0.),vec3(0.,1.,0.),joint(2).xyz-chest);
+      vec3 rest=mix(normal,position*.5,loc);
+      vec3 fallen=hip*loc+orient(rest-loc*vec3(0.,.462,0.),vec3(0.,1.,0.),chest-hip);
+      if(part==1||part==11)fallen=loc*joint(2).xyz+orient(rest-loc*vec3(0.,.93,0.),vec3(0.,1.,0.),joint(2).xyz-chest);
       if(part>=2&&part<=9){
        bool arm=part<=5;
        vec4 tip=joint((arm?3:5)+(hand>0.?1:0));
-       vec3 end=arm?vec3(hand*.152*b,.43,.0):vec3(hand*.055*b,.055,.0);
-       fallen=tip.xyz+orient(rest-end,vec3(0.,-1.,0.),tip.xyz-(arm?chest:hip));
+       vec3 mid=joint((arm?7:9)+(hand>0.?1:0)).xyz;
+       vec3 bind=arm?vec3(hand*.152*b,.595,0.):vec3(hand*.055*b,.258,0.);
+       bool distal=arm?part>=4:part>=8;
+       vec3 root=arm?chest:hip;
+       vec3 direction=distal?tip.xyz-mid:mid-root;
+       if(tip.w>.5)direction=tip.xyz-mid;
+       fallen=loc*mid+orient(rest-loc*bind,vec3(0.,-1.,0.),direction);
       }
-      fallen.y=clamp(fallen.y,.012,1.75);
-      if(part==10||part==11)fallen.y=mix(fallen.y,.014,smoothstep(.05,.59,age));
-      p=mix(p,fallen*2.,loc*smoothstep(0.,.13,age));
+      if(loc>.5){
+        fallen.y=max(fallen.y,.012);
+        if(part==10||part==11)fallen.y=mix(fallen.y,.014,smoothstep(.05,.59,age));
+        fallen*=2.;
+      }
+      p=mix(p,fallen,smoothstep(0.,.13,age));
     }
     if(alt>0.){
       float fold=smoothstep(.08,.85,alt);
@@ -230,29 +254,40 @@ export function championRig(mat: T.Material, poses: T.DataTexture) {
         .replace(
           "#include <begin_vertex>",
           `
-    patina=vec4(section.y,action.z,grip.x,float(gl_InstanceID));
-    fiber=position;
+    patina=vec4(section.y,action.z,grip.x,abs(action.y));
+    fiber=position;sectionId=section.x;
     vec3 transformed=animateVertex(position,1.);
   `,
         );
     if (!depth) {
       s.fragmentShader =
-        "varying vec4 patina; varying vec3 fiber;\n" + s.fragmentShader;
+        "varying vec4 patina; varying vec3 fiber;varying float sectionId;\n" +
+        s.fragmentShader;
       s.fragmentShader = s.fragmentShader
         .replace(
           "#include <roughnessmap_fragment>",
           `
      float metal=step(.5,patina.x)*(1.-step(1.5,patina.x));
-     float roughnessFactor=mix(.66,.29,metal);
+     float cloth=(1.-metal)*(1.-step(1.5,patina.x))*step(.25,abs(sectionId-1.));
+     float roughnessFactor=mix(.61,.315,metal);
      vec3 cell=fract(floor(fiber*323.)*.103);
-     float grain=fract(dot(cell,cell.zxy+19.1));
+     cell+=dot(cell,cell.zxy+19.1);float grain=fract((cell.x+cell.y)*cell.z);
      float fine=1.-smoothstep(.001,.012,length(fwidth(fiber)));
      diffuseColor.rgb*=1.+(grain-.5)*.25*fine;
      float wear=clamp(patina.y,0.,1.);
      vec3 q=fiber+vec3(.172,.264,.331)*(patina.z+patina.w);
      vec2 uv=vec2(q.x+.69*q.z,q.y-.52*q.z);
-     float weave=sin(uv.x*883.)*sin(uv.y*681.);
-     diffuseColor.rgb*=.81+.066*weave*fine*(1.-metal);
+     vec2 warp=vec2(fiber.x+.45*fiber.z,fiber.y+.26*fiber.z);
+     float weave=sin((warp.x+warp.y)*396.)*sin((warp.y-warp.x)*381.);
+     float rib=sin(uv.y*170.+2.*sin(uv.x*53.)+sin(uv.x*25.));
+     float fold=pow(.5+.5*rib,3.)*smoothstep(.72,.99,abs(sin(fiber.y*9.+.24*sin(fiber.x*19.))));
+     float fuzz=sin(uv.x*66.)*sin(uv.y*31.)*sin(fiber.z*49.);
+     float seam=1.-smoothstep(.0,.007,abs(abs(fiber.x)-(.126+.022*sin(fiber.y*12.))));
+     seam*=smoothstep(1.02,1.19,fiber.y)*(1.-smoothstep(1.5,1.6,fiber.y));
+     float residue=1.-smoothstep(.045,.54,fiber.y+.054*fuzz);
+     diffuseColor.rgb*=.86+cloth*(.17*weave*fine-.21*fold-.31*seam)+.047*fuzz;
+     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.15,.087,.057),residue*(.22+.14*grain));
+     roughnessFactor+=.08*fuzz+.092*residue+.036*weave*fine*cloth;
      if(wear>.01){
        float stria=sin(uv.x*35.+uv.y*78.+sin(uv.y*26.)+.6*sin(uv.x*19.));
        float scuff=.31*sin(uv.y*29.+q.x*14.)+.31*cos(uv.x*27.-uv.y*13.)+.28*sin(q.z*43.+q.y*34.)+.21*grain;
@@ -272,7 +307,21 @@ export function championRig(mat: T.Material, poses: T.DataTexture) {
         )
         .replace(
           "#include <metalnessmap_fragment>",
-          "float metalnessFactor=mix(.062,.67,metal);",
+          "float metalnessFactor=mix(.039,.78,metal);",
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `
+          #include <normal_fragment_maps>
+          // Surface gradient in view space, derived from the bind pose
+          // so weave, scuffs and folds follow articulation without UV swim.
+          float heightField=cloth*(.00041*weave*fine-.00186*fold-.0012*seam)+.00028*grain*fine+.00082*fuzz;
+          vec3 vx=dFdx(-vViewPosition),vy=dFdy(-vViewPosition);
+          vec3 sx=cross(vy,normal),sy=cross(normal,vx);
+          float det=dot(vx,sx);
+          vec3 grad=dFdx(heightField)*sx+dFdy(heightField)*sy;
+          normal=normalize(normal-sign(det)*grad/max(1.e-7,abs(det)));
+          `,
         );
     }
   };

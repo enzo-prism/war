@@ -228,10 +228,13 @@ export function rig(
       vec3 origin=armPart?chest0:hip0;
       vec3 end=armPart?vec3(ss*.164,.453,.061):vec3(ss*.087,.063,0.);
       vec4 tip=joint(int(boneId)-1);
-      vec3 axis=tip.xyz-(armPart?b:a);
-      vec3 offset=alignBone(rest-end,end-origin,axis);
+      vec3 middle=joint(int(boneId)+3).xyz;
+      vec3 bind=armPart?vec3(ss*.152,.611,-.022):vec3(ss*.073,.262,.046);
+      vec3 axis=tip.xyz-middle;
+      vec3 offset=alignBone(rest-bind,end-bind,axis);
+      if(tip.w<.5)offset=mix(offset,alignBone(rest-bind,bind-origin,middle-(armPart?b:a)),smoothstep(bind.y-.052,bind.y+.052,rest.y));
       if(tip.w>.5)offset.xz=turn(min(1.5,age)*9.)*offset.xz;
-      fallen=tip.xyz+offset;
+      fallen=middle+offset;
     }
     fallen.y=max(.009,fallen.y);
     v=mix(v,fallen,smoothstep(0.,.128,age));

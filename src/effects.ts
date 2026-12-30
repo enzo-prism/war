@@ -1,3 +1,6 @@
+import { poseSize, physicsHz } from "./physics";
+import { ground } from "./ground";
+import { signature } from "./powers";
 import { profiles } from "./affinity";
 import { hero } from "./cast";
 import { score, clamp, ease, melee, type Strike } from "./motion";
@@ -32,9 +35,10 @@ export function effects(scene: T.Scene) {
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    vertexShader: `varying vec2 coord;varying vec3 tint;varying float opacity;
+    vertexShader: `varying vec2 coord;varying vec3 tint;varying float opacity;varying float phase;
   void main(){
    coord=uv*2.-1.;tint=instanceColor;opacity=instanceMatrix[1][1];
+   phase=instanceMatrix[2][2];
    vec4 center=modelViewMatrix*instanceMatrix[3];
    center.xy+=position.xy*instanceMatrix[0][0];
    gl_Position=projectionMatrix*center;
@@ -42,11 +46,20 @@ export function effects(scene: T.Scene) {
     fragmentShader: `
     float hash(vec2 p){ vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z); }
     float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
-    varying vec2 coord; varying vec3 tint; varying float opacity;
+    varying vec2 coord; varying vec3 tint; varying float opacity; varying float phase;
   void main(){
-   float wave=.36*noise(coord*3.2)+.22*noise(coord*8.)+.133*noise(coord*19.)-.32;
-   float d=max(0.,length(coord)+wave);
-   gl_FragColor=vec4(tint*(1.4-.69*d),opacity*(1.-smoothstep(.09,1.,d)));
+   float radius=dot(coord,coord);
+   if(radius>1.)discard;
+   vec2 drift=vec2(.27,-.91)*phase;
+   float roll=noise(coord*3.2+drift);
+   vec2 curl=coord+vec2(-coord.y,coord.x)*(.09+.31*roll);
+   float billow=noise(curl*7.+drift*1.31);
+   float grit=noise(curl*19.+drift*2.17);
+   float wave=.36*roll+.23*billow+.13*grit-.32;
+   float d=max(0.,sqrt(radius)+wave);
+   float rim=smoothstep(.41,.82,d)*(.56+.33*coord.y);
+   float light=1.29-.71*d+.43*rim+.25*(billow-.5)+.18*coord.y;
+   gl_FragColor=vec4(tint*light,opacity*(1.-smoothstep(.09,1.,d))*(1.-smoothstep(.69,1.,radius)));
    #include <tonemapping_fragment>
    #include <colorspace_fragment>
   }`,
@@ -69,9 +82,16 @@ export function effects(scene: T.Scene) {
     m.frustumCulled = false;
     scene.add(m);
   }
+  let currentReplay: Replay | undefined,
+    currentTime = 0;
   function draw(mesh: T.InstancedMesh, c: string, heat = 1) {
     if (mesh.count >= mesh.instanceMatrix.count) return;
+    const baseY = p.position.y;
+    if (mesh === mark)
+      p.position.y +=
+        ground(currentReplay, currentTime, p.position.x, p.position.z) + 0.016;
     p.updateMatrix();
+    p.position.y = baseY;
     mesh.setMatrixAt(mesh.count, p.matrix);
     mesh.setColorAt(mesh.count++, color.set(c).multiplyScalar(heat));
   }
@@ -83,10 +103,11 @@ export function effects(scene: T.Scene) {
     opacity: number,
     c: string,
     heat = 1,
+    phase = 1,
   ) {
     p.rotation.set(0, 0, 0);
     p.position.set(x, y, z);
-    p.scale.set(size, opacity, 1);
+    p.scale.set(size, opacity, phase);
     draw(plume, c, heat);
   }
   function burst(
@@ -124,6 +145,8 @@ export function effects(scene: T.Scene) {
           s * 3,
           0.63 * (1 - progress),
           c,
+          1,
+          r * 17.3 + progress * 1.56,
         );
         continue;
       }
@@ -316,7 +339,10 @@ export function effects(scene: T.Scene) {
         replay.frames[
           Math.min(replay.frames.length - 1, Math.round(h.launch * hz))
         ];
-      const head = spec.height * 0.89 + spec.flight * f[h.from * stride + 8];
+      const head =
+        spec.height * 0.89 +
+        spec.flight * f[h.from * stride + 8] +
+        f[h.from * stride + 9];
       for (const side of [-0.054, 0.054]) {
         const ox = h.x + dz * side,
           oz = h.z - dx * side;
@@ -529,7 +555,8 @@ export function effects(scene: T.Scene) {
         ];
       const sy =
         spec.height * (["scott", "vision"].includes(id) ? 0.89 : 0.71) +
-        spec.flight * f[h.from * stride + 8];
+        spec.flight * f[h.from * stride + 8] +
+        f[h.from * stride + 9];
       const u = clamp(dt / Math.max(0.01, a.contact - a.release));
       const fade = 1 - ease(0.002, 0.15, age);
       const reach = Math.min(
@@ -661,6 +688,377 @@ export function effects(scene: T.Scene) {
       flash(x, y, z, 12 * f, 2.9, true, c);
     }
   }
+  function signatureFx(a: Strike, age: number, t: number, f: Float32Array) {
+    if (age < 0 || age > 1.26 || !a.landed || !a.hit.signature || !a.primary)
+      return;
+    const sig = signature(a.kind)!,
+      spec = hero(a.kind)!,
+      id = spec.id;
+    const c = spec.tint,
+      { dx, dz, x, y, z, hit: h } = a;
+    const i = h.from * stride,
+      j = h.to * stride;
+    const tx = f[j],
+      tz = f[j + 1],
+      ty = 1.19 + f[j + 9];
+    const sx = f[i],
+      sz = f[i + 1],
+      sy = spec.height * 0.69 + f[i + 8] * spec.flight + f[i + 9];
+    const fade = 1 - ease(0.12, 0.81, age),
+      fast = 1 - ease(0.026, 0.38, age),
+      angle = Math.atan2(dx, dz);
+    const r = Math.min(2, a.targetRadius + 0.32);
+    const line = (
+      ax: number,
+      ay: number,
+      az: number,
+      bx: number,
+      by: number,
+      bz: number,
+      width: number,
+      col = c,
+      heat = 2.7,
+    ) => {
+      const u = bx - ax,
+        v = by - ay,
+        w = bz - az;
+      streak(
+        ax + u / 2,
+        ay + v / 2,
+        az + w / 2,
+        u,
+        v,
+        w,
+        Math.hypot(u, v, w),
+        width,
+        col,
+        heat,
+      );
+    };
+    switch (sig.art) {
+      case "vortex": {
+        const peak = 1 - ease(0.61, 1.18, age);
+        for (let k = 0; k < 4; k++) {
+          let px = tx,
+            py = 0.11,
+            pz = tz;
+          for (let n = 1; n <= 19; n++) {
+            const q = n / 19,
+              b = t * 11 + q * 5.7 + k * 1.57,
+              R = (0.39 + q * 1.27) * peak;
+            const u = tx + Math.sin(b) * R,
+              v = 0.12 + q * (2.14 + f[j + 9]),
+              w = tz + Math.cos(b) * R;
+            line(
+              px,
+              py,
+              pz,
+              u,
+              v,
+              w,
+              0.018 * peak * (1 + q),
+              k % 2 ? c : "#f3faff",
+              1.65,
+            );
+            if (n % 5 === 0) puff(u, v, w, q * 1.56, peak * 0.24, c);
+            px = u;
+            py = v;
+            pz = w;
+          }
+        }
+        if (id === "storm")
+          bolt(tx, ty + 9, tz, tx, ty, tz, t, c, 0.048 * peak);
+        break;
+      }
+      case "frost":
+      case "fire": {
+        const ice = sig.art === "frost",
+          tint = ice ? "#8ce4ff" : "#ff660e";
+        for (let n = 0; n < 20; n++) {
+          const u = fract(2.1 * age + n * 0.37),
+            spread = Math.sin(n * 17) * u;
+          const ox = sx + (tx - sx) * u + dz * spread,
+            oz = sz + (tz - sz) * u - dx * spread;
+          if (id !== "clint")
+            puff(
+              ox,
+              sy + (ty - sy) * u + u * 0.62 * Math.cos(n * 8),
+              oz,
+              0.3 + u * 1.42,
+              fast * 0.56,
+              tint,
+              ice ? 1.26 : 3.4,
+            );
+          const b = n * 2.399;
+          if (ice) {
+            const s =
+              (0.23 + 0.67 * Math.abs(Math.sin(n * 45))) *
+              Math.min(1, age * 7) *
+              (1 - ease(0.42, 0.96, age));
+            p.position.set(
+              tx + Math.sin(b) * r,
+              0.31 + f[j + 9],
+              tz + Math.cos(b) * r,
+            );
+            p.rotation.set(0.52, b, 0.27);
+            p.scale.set(0.21 * s, s, 0.23 * s);
+            draw(crystals, tint, 1.86);
+          } else
+            puff(
+              x + Math.sin(b) * age * 2,
+              y + age * (2 + Math.cos(n)),
+              z + Math.cos(b) * age * 2,
+              1.5 * fade,
+              0.48 * fade,
+              n % 2 ? tint : "#ffbf37",
+              2.37,
+            );
+        }
+        flash(x, y, z, 38 * fade, 5, true, tint);
+        break;
+      }
+      case "orbit": {
+        if (id === "steve") {
+          const u = ease(0, 0.53, age);
+          for (let k = 0; k < 5; k++)
+            halo(
+              x + (sx - x) * u + dz * Math.sin(u * 3.14),
+              y + (sy - y) * u + Math.sin(u * 3.14),
+              z + (sz - z) * u - dx * Math.sin(u * 3.14),
+              0.315 - 0.051 * k,
+              ["#df1319", "white", "#e71d19", "#2161ab", "#163cea"][k],
+              fade * 1.52,
+              age * 11,
+            );
+        } else
+          for (let n = 0; n < 13; n++) {
+            const b = n * 2.399 + age * 5,
+              rad = 1.27 * r + 0.19 * Math.sin(b * 2);
+            p.position.set(
+              tx + rad * Math.sin(b),
+              ty + Math.cos(n * 18 + age * 6) * r,
+              tz + rad * Math.cos(b),
+            );
+            p.rotation.set(b, t * 6, n);
+            p.scale.set(0.098 * fade, 0.28 * fade, 0.061 * fade);
+            draw(crystals, id === "magneto" ? "#aea6b6" : c, 1.68);
+            if (n % 4 === 0)
+              halo(
+                tx,
+                ty + (n * 0.11 - 0.66) * r,
+                tz,
+                r * 1.26,
+                c,
+                fade * 2.26,
+                b,
+              );
+          }
+        break;
+      }
+      case "scan":
+      case "sight": {
+        for (let k = 0; k < 4; k++) {
+          const b = k * Math.PI * 0.5 + age;
+          line(
+            tx + dz * Math.sin(b) * r,
+            ty + Math.cos(b) * r,
+            tz - dx * Math.sin(b) * r,
+            tx + dz * Math.sin(b) * r * 1.74,
+            ty + Math.cos(b) * r * 1.74,
+            tz - dx * Math.sin(b) * r * 1.74,
+            0.035 * fade,
+          );
+        }
+        halo(tx, ty, tz, r * 1.22, c, fade * 2.81, angle);
+        if (id === "sound" || id === "bee")
+          halo(tx, ty, tz, age * 4, c, fade * 2.34);
+        break;
+      }
+      case "net":
+      case "siphon": {
+        for (let n = 0; n < 13; n++) {
+          const b = n * 2.4 + age * 3;
+          const ox = tx + r * Math.sin(b),
+            oy = ty + r * Math.sin(b * 1.47),
+            oz = tz + r * Math.cos(b);
+          if (sig.art === "net") {
+            line(
+              ox,
+              oy,
+              oz,
+              tx + r * Math.sin(b + 2.4),
+              ty + r * Math.sin((b + 2.4) * 1.47),
+              tz + r * Math.cos(b + 2.4),
+              0.027 * fade,
+            );
+            if (n % 5 === 0 && id !== "ollie")
+              line(sx, sy, sz, ox, oy, oz, 0.024 * fade);
+          } else {
+            const u = fract(n * 0.13 + t * 1.86);
+            puff(
+              ox + (sx - ox) * u,
+              oy + (sy - oy) * u,
+              oz + (sz - oz) * u,
+              0.27,
+              0.86 * fade,
+              c,
+              3.5,
+            );
+          }
+        }
+        break;
+      }
+      case "field":
+      case "prism": {
+        const shell = id === "eve" || id === "argall";
+        const ox = shell ? sx : x,
+          oy = shell ? sy : y,
+          oz = shell ? sz : z;
+        for (let n = 0; n < 10; n++) {
+          const b = t * 2 + n * 0.628;
+          const rad = shell ? 1.07 : age * 3.4;
+          p.position.set(
+            ox + Math.sin(b) * rad,
+            oy + Math.sin(n * 7) * 0.28,
+            oz + Math.cos(b) * rad,
+          );
+          p.rotation.set(0.23, b, t * 4);
+          p.scale.set(0.14 * fade, 0.32 * fade, 0.076 * fade);
+          draw(crystals, c, 2.64);
+        }
+        if (shell)
+          for (let n = 0; n < 3; n++)
+            halo(ox, oy - 0.32, oz, 1.21, c, 1.93 * fade, t + n * 1.05);
+        if (id === "john") {
+          const size = 1 - ease(0.08, 0.46, age);
+          p.position.set(x, y + age * 3, z);
+          p.rotation.set(0, angle, 0.29);
+          p.scale.set(1.38 * size, 0.72 * size, 0.91 * size);
+          draw(debris, c, 2.81);
+          line(sx, sy, sz, x, y + age * 3, z, 0.19 * size);
+        }
+        break;
+      }
+      case "jolt":
+      case "storm": {
+        for (let k = 0; k < 4; k++) {
+          const b = 1.57 * k + age;
+          bolt(
+            tx,
+            ty,
+            tz,
+            tx + Math.sin(b) * (r + 1.16),
+            sig.art === "storm" ? ty + 8 : 0.18,
+            tz + Math.cos(b) * (r + 1.16),
+            t + k,
+            c,
+            0.045 * fade,
+          );
+        }
+        break;
+      }
+      case "missile": {
+        for (const n of [-2, -1, 1, 2]) {
+          const u = clamp(age * 3.4 + Math.abs(n) * 0.162);
+          const spot = (v: number) => [
+            sx + (x - sx) * v + dz * n * Math.sin(v * Math.PI),
+            sy + (y - sy) * v + Math.abs(n) * Math.sin(v * Math.PI),
+            sz + (z - sz) * v - dx * n * Math.sin(v * Math.PI),
+          ];
+          const [a, b, d] = spot(u),
+            [e, g, h] = spot(Math.max(0, u - 0.09));
+          line(a, b, d, e, g, h, 0.086 * fast);
+          puff(a, b, d, 0.51, fast, "#ffbe55", 4.1);
+        }
+        if (age > 0.18) burst(x, y, z, age - 0.18, 9, "#e86816", 1.8);
+        break;
+      }
+      case "cloak": {
+        const smoke =
+          id === "kurt" ? "#643698" : id === "bruce" ? "#37383c" : "#24192b";
+        burst(sx, sy * 0.54, sz, age, 11, smoke, 1.81, true);
+        burst(h.x, sy * 0.59, h.z, age, 9, smoke, 1.89, true);
+        if (id === "kurt") flash(sx, sy, sz, fast * 27, 4, true, "#9753fd");
+        break;
+      }
+      case "sun": {
+        for (let k = 0; k < 9; k++) {
+          const b = k * 0.698 + t * 3;
+          line(
+            x,
+            y,
+            z,
+            x + Math.cos(b) * 2.1 * dz,
+            y + Math.sin(b) * 2.1,
+            z - Math.cos(b) * 2.1 * dx,
+            0.036 * fast,
+            c,
+            4.4,
+          );
+        }
+        flash(x, y, z, fast * 98, 7, true, c);
+        puff(x, y, z, 3.6 * fast, 0.69, c, 5);
+        break;
+      }
+      case "cut": {
+        for (let k = 0; k < 3; k++)
+          for (const sign of [-1, 1]) {
+            const u = (0.33 + age * 2.6) * sign,
+              v = k * 0.12;
+            line(
+              x + dz * u,
+              y + v + 0.76,
+              z - dx * u,
+              x - dz * u,
+              y + v - 0.74,
+              z + dx * u,
+              0.033 * fast,
+              c,
+              3.2,
+            );
+          }
+        break;
+      }
+      case "wave":
+      case "quake": {
+        for (let n = 0; n < 4; n++) {
+          const size = Math.sqrt(age) * (4.3 + n * 0.48);
+          halo(
+            x,
+            0.18 + n * 0.16,
+            z,
+            size,
+            id === "jazz" ? ["#f9df32", "#43cfff", "#fc298e", "#50f9a9"][n] : c,
+            1.84 * fade,
+          );
+        }
+        wave(x, z, age, 4.34);
+        break;
+      }
+      case "wake":
+      case "fist": {
+        for (let n = 0; n < 14; n++) {
+          const b = n * 2.399,
+            R = 0.4 + age * 3;
+          const u = x + dz * R * Math.cos(b),
+            v = y + R * Math.sin(b),
+            w = z - dx * R * Math.cos(b);
+          line(
+            u,
+            v,
+            w,
+            u - dx * (1.15 + 0.52 * Math.cos(n)),
+            v + 0.28 * Math.sin(n),
+            w - dz * (1.15 + 0.52 * Math.cos(n)),
+            0.021 * fast,
+            c,
+            2.2,
+          );
+        }
+        halo(x, y, z, 0.13 + age * 3.4, "#ffeacb", fast * 2.3, angle);
+      }
+    }
+  }
   let soil = "#eac195";
   function update(
     t: number,
@@ -668,6 +1066,8 @@ export function effects(scene: T.Scene) {
     units: Fighter[],
     biome: number,
   ) {
+    currentReplay = replay;
+    currentTime = t;
     soil = ["#dfa875", "#e9f3ff", "#a19263"][biome];
     blades.clear();
     for (const light of lights) light.intensity = 0;
@@ -680,6 +1080,153 @@ export function effects(scene: T.Scene) {
         0;
     if (!replay) return;
     const frame = replay.frames[Math.floor(t * hz)];
+    for (const b of replay.failures) {
+      const age = t - b.time;
+      if (age < 0 || age > 6.6) continue;
+      const { x, z, kind } = b,
+        base = ground(replay, t, x, z);
+      if (kind === "fuel") {
+        const heat = 1 - ease(0.04, 0.65, age),
+          life = 1 - ease(2.24, 6.6, age);
+        flash(x, 0.89, z, heat * 162 + life * (10 + 5 * Math.sin(t * 19)), 6.8);
+        if (age < 0.65) {
+          puff(x, 0.78, z, 0.79 + age * 6, heat, "#ffefae", 7.6);
+          wave(x, z, age, 4.54);
+          for (let i = 0; i < 27; i++) {
+            const theta = i * 2.399,
+              a = 0.59 + 0.37 * Math.sin(i * 76),
+              r = Math.sqrt(age) * 2.31 * a;
+            const px = x + r * Math.sin(theta),
+              pz = z + r * Math.cos(theta);
+            puff(
+              px,
+              0.52 + age * (2.18 + a * 2.71),
+              pz,
+              0.88 + age * 1.44,
+              heat * 0.78,
+              i % 3 ? "#ff5311" : "#ffad21",
+              2.91,
+            );
+            const v = age * 8 * a;
+            streak(
+              x + v * Math.sin(theta),
+              0.46 + v - 4.9 * age * age,
+              z + v * Math.cos(theta),
+              Math.sin(theta),
+              1 - age,
+              Math.cos(theta),
+              heat * 0.73,
+              0.047,
+              "#ffb751",
+              5,
+            );
+          }
+        }
+        for (let n = 0; n < 15; n++) {
+          const u = fract(age * (1.32 + n * 0.026) + n * 0.618),
+            a = n * 2.4;
+          const px = x + 0.58 * Math.sin(a) + 0.13 * u,
+            pz = z + 0.58 * Math.cos(a);
+          puff(
+            px,
+            base + 0.2 + u * 1.47,
+            pz,
+            (1.09 - u) * life,
+            (1 - u) * 0.86,
+            n % 3 ? "#ff5811" : "#ffe669",
+            3.9,
+          );
+          const phase = fract(n * 0.618 + age * 0.38);
+          if (age >= phase * 2.58)
+            puff(
+              x + phase * 1.6 + Math.sin(a) * 0.42,
+              0.86 + phase * 5.39,
+              z + phase * 0.39 + Math.cos(a) * 0.44,
+              1.28 + phase * 2.94,
+              life * (1 - phase) * 0.67,
+              n % 2 ? "#302c2a" : "#504640",
+            );
+          if (age > u)
+            streak(
+              px + u * 0.78,
+              u * 3.2,
+              pz + Math.sin(u * 4) * 0.18,
+              0.29,
+              1,
+              0.19,
+              0.085,
+              0.021,
+              "#ff9737",
+              5 * life,
+            );
+        }
+      } else if (kind === "tree") {
+        const dt = age - 0.67;
+        if (age < 0.59) burst(x, 0.47, z, age, 11, "#805035", 1.45);
+        if (dt >= 0 && dt < 1.51) {
+          const px = x + b.h * 0.76 * b.dx,
+            pz = z + b.h * 0.76 * b.dz;
+          burst(
+            px,
+            0.32,
+            pz,
+            dt,
+            14,
+            biome === 1 ? "#e3f5ff" : "#7c8f37",
+            2.39,
+          );
+          burst(px, 0.41, pz, dt, 8, soil, 1.74, true);
+        }
+      } else if (age < 1.49) {
+        burst(x, 0.22, z, age, 26, soil, 2.31);
+        burst(x, 0.49, z, age, 7, soil, 1.71, true);
+      }
+    }
+    for (const w of replay.wrecks) {
+      const age = t - w.time;
+      if (age < 0 || age > 2.1) continue;
+      const col = biome === 1 ? "#dedfe2" : biome === 2 ? "#948d6c" : "#c48555";
+      burst(w.x, w.y, w.z, age, 37, col, 3.32);
+      if (age > 0.12) burst(w.x, 0.52, w.z, age - 0.12, 16, col, 2.91, true);
+      if (age > 0.53) wave(w.x, w.z, age - 0.53, 3.42);
+      if (age < 0.29) flash(w.x, w.y, w.z, 34 * (1 - age / 0.29), 5);
+    }
+    for (const w of replay.dents) {
+      const age = t - w.time;
+      if (age < 0 || age > 0.89) continue;
+      wave(w.x, w.z, age, w.r * 1.55);
+      burst(w.x, 0.09, w.z, age, 18, soil, w.r * 0.81);
+    }
+    for (const e of replay.exchanges) {
+      if (t < e.start || t > (e.abort ?? e.end)) continue;
+      const age = t - e.start;
+      if (age < 0.72 && e.kind !== "riposte") wave(e.ax, e.az, age, 2.34);
+      for (const i of [e.from, e.to]) {
+        const j = i * stride;
+        const prev = replay.frames[Math.max(0, Math.floor((t - 0.11) * hz))];
+        const vx = frame[j] - prev[j],
+          vz = frame[j + 1] - prev[j + 1],
+          vy = frame[j + 9] - prev[j + 9];
+        const v = Math.hypot(vx, vy, vz);
+        if (v < 0.21) continue;
+        const spec = hero(units[i].kind);
+        for (const side of [-1, 1]) {
+          const h = (spec?.height ?? 1.82) * 0.6;
+          streak(
+            frame[j] - vx * 0.57 + (vz / v) * 0.32 * side,
+            frame[j + 9] + h - vy * 0.57 + side * 0.15,
+            frame[j + 1] - vz * 0.57 - (vx / v) * 0.32 * side,
+            vx,
+            vy,
+            vz,
+            v * 0.86,
+            0.018,
+            spec?.tint ?? "#ffdfba",
+            1.47,
+          );
+        }
+      }
+    }
     const sheet = score(replay, units);
     for (const a of sheet.events) {
       const { hit: h, kind: k, x, y, z, dx, dz, primary, guarded, fatal } = a;
@@ -775,7 +1322,31 @@ export function effects(scene: T.Scene) {
           Math.atan2(dx, dz),
         );
       }
-      if (hero(k)) powers(a, age, dt, replay);
+      if (h.technique === "environment") {
+        if (age >= 0 && age < 0.35) {
+          sparks(a, age, 6, 0.76);
+          puff(x, y, z, 0.72, 0.39, soil);
+        }
+        continue;
+      }
+      if (hero(k) && !h.technique) powers(a, age, dt, replay);
+      if (h.signature) signatureFx(a, age, t, frame);
+      if (h.technique && age >= 0 && age < 0.34 && a.landed) {
+        const u = 1 - age / 0.34;
+        sparks(a, age, 19, 1.37);
+        halo(x, y, z, 0.19 + age * 4.9, "#ffdfae", 3.2 * u, Math.atan2(dx, dz));
+        // Let the shock ring expand in free space. The hottest part of a
+        // close-range strike travels with the fighters as they climb.
+        const j = h.to * stride;
+        const lift = frame[j + 9];
+        const drift = lift > 1.2 ? Math.min(0.73, age * 6) : 0;
+        const cx = x + (frame[j] - dx * a.targetRadius * 0.58 - x) * drift;
+        const cy =
+          y + (lift + (hero(victim)?.height ?? 1.82) * 0.69 - y) * drift;
+        const cz = z + (frame[j + 1] - dz * a.targetRadius * 0.58 - z) * drift;
+        flash(cx, cy, cz, 31 * u * u, 4.2);
+        puff(cx, cy, cz, 1.58 * u, 0.48, "#fff3db", 2.5);
+      }
       const bomb = k === 5 || k === 11,
         fire = k === 10,
         gun = k === 6 || k === 7 || k === 12;
@@ -1091,7 +1662,9 @@ export function effects(scene: T.Scene) {
       // Pooling at the actual ragdoll endpoints, including broken parts.
       const rag = replay.ragdolls[i];
       if (rag && age > 0.18) {
-        const offset = 28 * Math.min(Math.floor(age * 30), rag.length / 28 - 1);
+        const offset =
+          poseSize *
+          Math.min(Math.floor(age * physicsHz), rag.length / poseSize - 1);
         const a = frame[i * stride + 2],
           h =
             hero(units[i].kind)?.height ?? (units[i].kind === 4 ? 3.58 : 1.85);

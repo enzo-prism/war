@@ -16,7 +16,12 @@ const replay = simulate(units, 19461);
 const sheet = score(replay, units);
 
 test("one animation per launch, one lethal cue per casualty", () => {
-  const launches = new Set(replay.hits.map((h) => h.from + "@" + h.launch));
+  // Debris impacts have a damage owner, but no new weapon launch.
+  const launches = new Set(
+    replay.hits
+      .filter((h) => h.technique !== "environment")
+      .map((h) => h.from + "@" + h.launch),
+  );
   assert.equal(sheet.out.flat().length, launches.size);
   assert.equal(
     sheet.events.filter((a) => a.fatal).length,
@@ -25,6 +30,7 @@ test("one animation per launch, one lethal cue per casualty", () => {
   for (const a of sheet.events) {
     const { from, to } = a.hit;
     assert.ok(a.start <= a.release && a.release <= a.contact);
+    if (a.hit.technique === "environment") assert.equal(a.primary, false);
     if (a.primary) assert.equal(actionAt(sheet, from, a.release), a);
     if (a.landed) {
       const tick = Math.round(a.contact * hz);

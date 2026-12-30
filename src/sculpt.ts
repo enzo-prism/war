@@ -3,14 +3,17 @@ import * as T from "three";
 // a two-metre bind pose, scaled at the skeleton root when rendering.
 export type Point = [number, number, number];
 export type Ring = [number, number, number, number?, number?];
-const unit = new T.SphereGeometry(1, 12, 8),
+const unit = new T.SphereGeometry(1, 16, 10),
   small = new T.SphereGeometry(1, 8, 5);
+const far = new T.SphereGeometry(1, 7, 5),
+  tiny = new T.SphereGeometry(1, 5, 3);
 const v = new T.Vector3(),
   axis = new T.Vector3(0, 1, 0),
   color = new T.Color();
 const q = new T.Quaternion(),
   e = new T.Euler();
 export class Form {
+  constructor(readonly distant = false) {}
   pos: number[] = [];
   faces: number[] = [];
   paint: number[] = [];
@@ -56,7 +59,13 @@ export class Form {
     rz = 0,
   ) {
     this.solid(
-      Math.max(w, h, d) > 0.092 ? unit : small,
+      Math.max(w, h, d) > 0.092
+        ? this.distant
+          ? far
+          : unit
+        : this.distant
+          ? tiny
+          : small,
       c,
       x,
       y,
@@ -68,6 +77,7 @@ export class Form {
     );
   }
   rod(c: string, a: Point, b: Point, r: number, end = r, n = 8) {
+    if (this.distant) n = Math.min(n, 6);
     const delta = new T.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     const len = delta.length();
     q.setFromUnitVectors(axis, delta.normalize());
@@ -89,6 +99,7 @@ export class Form {
     }
   }
   shell(c: string, rings: Ring[], n = 16) {
+    if (this.distant) n = Math.min(9, n);
     const k = this.pos.length / 3;
     for (const [j, [y, xr, zr, x = 0, z = 0]] of rings.entries()) {
       for (let i = 0; i < n; i++) {
@@ -117,17 +128,69 @@ export class Form {
         ry * Math.sin(a) * Math.cos(angle),
       z,
     ];
-    for (let i = 0; i < 20; i++)
+    const count = this.distant ? 9 : 20;
+    for (let i = 0; i < count; i++)
       this.rod(
         c,
-        point((i * Math.PI) / 10),
-        point(((i + 1) * Math.PI) / 10),
+        point((i * 2 * Math.PI) / count),
+        point(((i + 1) * 2 * Math.PI) / count),
         r,
         r,
         5,
       );
   }
+  // One tapered volume from the elbow to the acromion, with the
+  // triceps shifted back relative to the biceps and deltoid.
+  arm(c: string, cap: string, x: number, b: number) {
+    const side = Math.sign(x);
+    const row = (
+      y: number,
+      w: number,
+      d: number,
+      offset: number,
+      z: number,
+    ): Ring => [y, w * b, d * b, x + side * offset * b, z];
+    const boundary = row(1.443, 0.108, 0.119, -0.003, -0.003);
+    this.shell(c, [
+      row(1.148, 0.04, 0.05, 0, -0.009),
+      row(1.182, 0.073, 0.076, 0.002, -0.009),
+      row(1.228, 0.081, 0.087, 0.006, -0.007),
+      row(1.279, 0.087, 0.103, 0.008, 0.005),
+      row(1.341, 0.097, 0.116, 0.004, 0.009),
+      row(1.389, 0.095, 0.112, -0.002, 0.006),
+      boundary,
+    ]);
+    this.shell(cap, [
+      boundary,
+      row(1.49, 0.119, 0.124, -0.009, -0.004),
+      row(1.538, 0.117, 0.114, -0.012, -0.005),
+      row(1.58, 0.096, 0.093, -0.019, -0.006),
+      row(1.609, 0.063, 0.068, -0.031, -0.006),
+      row(1.626, 0.007, 0.013, -0.049, -0.006),
+    ]);
+  }
+  bootDetails(c: string, x: number, b: number) {
+    this.shell(c, [
+      [0.004, 0.076 * b, 0.135, x, 0.073],
+      [0.021, 0.082 * b, 0.146, x, 0.078],
+      [0.049, 0.077 * b, 0.137, x, 0.071],
+    ]);
+    for (let j = 0; j < 3; j++) {
+      const y = 0.103 + j * 0.028;
+      this.rod(
+        c,
+        [x, y, -0.002],
+        [x, y + 0.012, -0.002],
+        0.073 * b,
+        0.07 * b,
+        12,
+      );
+    }
+    this.rod(c, [x, 0.477, 0], [x, 0.486, 0], 0.087 * b, 0.086 * b, 14);
+  }
+  hasCape = false;
   fabric(c: string, h: number, wide: number, points: boolean) {
+    this.hasCape = true;
     this.part = 10;
     const start = this.pos.length / 3;
     for (let j = 0; j <= 16; j++)
@@ -154,11 +217,56 @@ export class Form {
   }
   finish() {
     const g = new T.BufferGeometry();
+    g.userData.hasCape = this.hasCape;
     g.setAttribute("position", new T.Float32BufferAttribute(this.pos, 3));
     g.setAttribute("color", new T.Float32BufferAttribute(this.paint, 3));
     g.setAttribute("section", new T.Float32BufferAttribute(this.parts, 2));
     g.setIndex(this.faces);
     g.computeVertexNormals();
+    // Precompute local cavity shading once per shared mesh. A compact
+    // voxel field preserves fine seams without any per-frame light probes.
+    const p = g.attributes.position,
+      n = g.attributes.normal,
+      c = g.attributes.color;
+    const field = new Set<number>();
+    const key = (x: number, y: number, z: number) =>
+      Math.round(x * 39) +
+      Math.round(y * 39) * 256 +
+      Math.round(z * 39) * 65536;
+    for (let i = 0; i < p.count; i++)
+      field.add(key(p.getX(i), p.getY(i), p.getZ(i)));
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i),
+        y = p.getY(i),
+        z = p.getZ(i);
+      const nx = n.getX(i),
+        ny = n.getY(i),
+        nz = n.getZ(i);
+      let occ = 0;
+      for (let j = 0; j < 6; j++) {
+        const dx = j === 0 ? 1 : j === 1 ? -1 : 0,
+          dy = j === 2 ? 1 : j === 3 ? -1 : 0,
+          dz = j === 4 ? 1 : j === 5 ? -1 : 0;
+        const along = nx * dx + ny * dy + nz * dz;
+        if (along < -0.4) continue;
+        for (const d of [0.034, 0.064, 0.094]) {
+          if (
+            field.has(
+              key(
+                x + (nx + 0.78 * dx) * d,
+                y + (ny + 0.78 * dy) * d,
+                z + (nz + 0.78 * dz) * d,
+              ),
+            )
+          ) {
+            occ += 0.14 - d * 0.61;
+            break;
+          }
+        }
+      }
+      const mul = Math.max(0.54, 1 - occ) * (0.94 + 0.067 * ny);
+      c.setXYZ(i, c.getX(i) * mul, c.getY(i) * mul, c.getZ(i) * mul);
+    }
     g.computeBoundingSphere();
     return g;
   }

@@ -1,3 +1,16 @@
+import { type Breakage, destruction, outposts } from "./destruction.ts";
+import { trigger } from "./powers.ts";
+import {
+  district,
+  grapple,
+  plan,
+  stage,
+  parry,
+  labels,
+  type Exchange,
+  type Dent,
+  type Wreck,
+} from "./clash.ts";
 import { profiles, matchup } from "./affinity.ts";
 import { cast, hero, start } from "./cast.ts";
 import { humanoid, tumble } from "./physics.ts";
@@ -279,11 +292,19 @@ export type Hit = {
   pin?: number;
   grounded?: boolean;
   fatal?: boolean;
+  signature?: string;
+  aim?: [number, number, number];
+  miss?: [number, number, number];
+  technique?: "strike" | "landing" | "counter" | "collision" | "environment";
   time: number;
   x: number;
   z: number;
 };
 export type Replay = {
+  exchanges: Exchange[];
+  wrecks: Wreck[];
+  failures: Breakage[];
+  dents: Dent[];
   frames: Float32Array[];
   hits: Hit[];
   duration: number;
@@ -291,7 +312,7 @@ export type Replay = {
   ragdolls: (Float32Array | null)[];
   kills: number[];
 };
-export const stride = 9;
+export const stride = 10;
 export function simulate(units: Fighter[], seed: number): Replay {
   const random = seeded(seed),
     hits: Hit[] = [],
@@ -309,6 +330,17 @@ export function simulate(units: Fighter[], seed: number): Replay {
     dz: 0,
     impact: -10,
     altitude: 0,
+    impulseSource: i,
+    lift: 0,
+    vy: 0,
+    kx: 0,
+    kz: 0,
+    shield: 0,
+    airborne: false,
+    busy: undefined as Exchange | undefined,
+    respite: 0,
+    grabs: 0,
+    dodgeReady: 0,
     champion: hero(u.kind),
     strikes: 0,
     wounds: 0,
@@ -333,6 +365,102 @@ export function simulate(units: Fighter[], seed: number): Replay {
     kills = units.map(() => 0);
   const debris = seeded(seed ^ 1721);
   const pending: { hit: Hit; power: number }[] = [];
+  const sites = district(units, (k) => types[k].r),
+    broken = new Set<number>();
+  const wrecks: Wreck[] = [],
+    dents: Dent[] = [],
+    exchanges: Exchange[] = [],
+    active = new Set<Exchange>();
+  const struck = new WeakMap<Exchange, Set<number>>();
+  const fieldDamage = destruction(
+    outposts(units, (k) => types[k].r, sites),
+    sites,
+    dents,
+  );
+  const stunt = seeded(seed ^ 0xd4272);
+  function smash(
+    x: number,
+    z: number,
+    y: number,
+    r: number,
+    t: number,
+    src: Actor,
+    victim?: Actor,
+    depth = 0,
+  ) {
+    fieldDamage.shock(x, z, y, r, t, src.i, depth);
+    if (depth > 4) return;
+    for (let i = 0; i < sites.length; i++) {
+      const s = sites[i];
+      if (
+        broken.has(i) ||
+        s.h + r < y ||
+        Math.hypot(s.x - x, s.z - z) > s.r + r
+      )
+        continue;
+      const theta = Math.atan2(s.x - src.x, s.z - src.z);
+      broken.add(i);
+      wrecks.push({
+        site: i,
+        time: t,
+        x: s.x,
+        z: s.z,
+        y: Math.min(y, s.h * 0.78),
+        dx: Math.sin(theta),
+        dz: Math.cos(theta),
+        from: src.i,
+        victim: victim?.i,
+      });
+      fieldDamage.collapse(wrecks.at(-1)!, depth);
+    }
+  }
+  function contact(
+    src: Actor,
+    b: Actor,
+    t: number,
+    mult: number,
+    technique: Hit["technique"],
+    combo: string,
+    secondary = false,
+  ) {
+    const hit: Hit = {
+      from: src.i,
+      to: b.i,
+      x: src.x,
+      z: src.z,
+      launch: t,
+      time: t,
+      technique,
+      combo,
+      secondary,
+    };
+    hits.push(hit);
+    pending.push({ hit, power: src.stat.power * mult });
+  }
+  function link(src: Actor, b: Actor, tick: number, counter: boolean) {
+    const e = plan(
+      src,
+      b,
+      tick,
+      hz,
+      sites,
+      broken,
+      src.grabs,
+      stunt(),
+      counter,
+    );
+    if (!counter) src.grabs++;
+    active.add(e);
+    exchanges.push(e);
+    struck.set(e, new Set());
+    for (const unit of [src, b]) {
+      unit.busy = e;
+      unit.respite = e.end + (counter ? 0.76 : 1.14);
+      unit.ready = Math.max(unit.ready, e.end + (unit === src ? 0.21 : 0.34));
+      unit.dx = unit.dz = unit.vy = unit.kx = unit.kz = 0;
+      unit.airborne = false;
+    }
+  }
   let end = Infinity;
   const distance = (a: Actor, b: Actor) => (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
   for (let tick = 0; tick <= hz * 180; tick++) {
@@ -340,6 +468,163 @@ export function simulate(units: Fighter[], seed: number): Replay {
     const alive = fighters.filter((f) => f.hp > 0);
     if (!alive.some((a) => a.side === 0) || !alive.some((a) => a.side === 1))
       end = Math.min(end, t + 2.24);
+    // Both participants share a clock. Ordinary targeting cannot pull them
+    // apart while the hold is live. Outside hits can interrupt a carry.
+    for (const e of active) {
+      const a = fighters[e.from],
+        b = fighters[e.to];
+      if (
+        !a.hp ||
+        !b.hp ||
+        ((a.snared > t || a.slow > t) &&
+          e.kind !== "riposte" &&
+          t < e.end - 0.48)
+      ) {
+        e.abort = t;
+        active.delete(e);
+        a.busy = b.busy = undefined;
+        continue;
+      }
+      const pose = stage(e, t);
+      const flying = e.kind === "reversal" ? a : b;
+      const ox = flying.x,
+        oz = flying.z,
+        oy = flying.lift;
+      a.x = pose.ax;
+      a.z = pose.az;
+      b.x = pose.bx;
+      b.z = pose.bz;
+      a.altitude = b.altitude = 0;
+      a.lift = pose.ay;
+      b.lift = pose.by;
+      const theta = Math.atan2(b.x - a.x, b.z - a.z);
+      for (const unit of [a, b]) {
+        const turn = theta + (unit === a ? 0 : Math.PI) - unit.angle;
+        unit.angle += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.82;
+      }
+      const age = t - e.start,
+        air = e.kind === "dive" || e.kind === "reversal";
+      const reverse = e.kind === "reversal";
+      const src = reverse ? b : a,
+        victim = reverse ? a : b;
+      if (
+        air &&
+        Math.round(age * hz) === 9 &&
+        b.profile.flyer &&
+        b.stat.range < 5
+      )
+        contact(b, a, t, 0.23, "strike", "Midair hook");
+      if (air && Math.round(age * hz) === 14)
+        contact(
+          src,
+          victim,
+          t,
+          0.41,
+          "strike",
+          reverse ? "Break hold" : "Sky strike",
+        );
+      if (e.kind !== "riposte" && pose.letGo > 0) {
+        // Sweep the released body over the entire tick, including at
+        // high launch speeds. A body can transfer momentum only once.
+        const vx = victim.x - ox,
+          vz = victim.z - oz,
+          vy = victim.lift - oy;
+        const length = vx * vx + vz * vz + vy * vy;
+        const samples = Math.max(1, Math.ceil(Math.sqrt(length) / 0.62));
+        for (let n = 1; n <= samples; n++)
+          smash(
+            ox + (vx * n) / samples,
+            oz + (vz * n) / samples,
+            oy + (vy * n) / samples + 0.79,
+            Math.max(0.65, victim.stat.r),
+            t,
+            src,
+            victim,
+          );
+        const touched = struck.get(e)!;
+        for (const o of alive) {
+          if (
+            o.side === src.side ||
+            o === victim ||
+            o.busy ||
+            touched.has(o.i) ||
+            length < 0.03
+          )
+            continue;
+          const rx = o.x - ox,
+            rz = o.z - oz,
+            ry = o.lift + o.altitude * (o.champion?.flight ?? 0) - oy;
+          const u = Math.min(
+            1,
+            Math.max(0, (rx * vx + rz * vz + ry * vy) / length),
+          );
+          if (
+            Math.hypot(rx - u * vx, ry - u * vy, rz - u * vz) >
+            victim.stat.r + o.stat.r
+          )
+            continue;
+          touched.add(o.i);
+          const impulse = Math.min(
+            2.4,
+            (Math.sqrt(length) * 2 * victim.stat.r) /
+              (o.stat.r + victim.stat.r),
+          );
+          o.impulseSource = src.i;
+          o.kx += (vx * impulse) / Math.sqrt(length);
+          o.kz += (vz * impulse) / Math.sqrt(length);
+          o.ready = Math.max(o.ready, t + 0.27);
+          contact(
+            src,
+            o,
+            t,
+            0.28 + 0.19 * impulse,
+            "collision",
+            "Body collision",
+            true,
+          );
+        }
+      }
+      if (t >= e.end) {
+        const slip = e.kind === "riposte";
+        const through = wrecks.some(
+          (w) => w.victim === victim.i && w.time >= e.start,
+        );
+        contact(
+          src,
+          victim,
+          t,
+          slip
+            ? 0.77
+            : through
+              ? 1.04
+              : e.kind === "slam"
+                ? 0.93
+                : air
+                  ? 0.74
+                  : 0.68,
+          slip ? "counter" : "landing",
+          through ? "Wall breaker" : labels[e.kind],
+        );
+        if (!slip) {
+          const r = Math.min(3.5, 1.2 + src.stat.power * 0.011);
+          dents.push({ time: t, x: victim.x, z: victim.z, r });
+          smash(victim.x, victim.z, 0.3, r, t, src, victim);
+          let count = 0;
+          for (const o of alive)
+            if (
+              o !== victim &&
+              o.side !== src.side &&
+              o.lift < 1.2 &&
+              distance(o, victim) < r * r
+            ) {
+              contact(src, o, t, 0.32, "collision", "Shockwave", true);
+              if (++count === 4) break;
+            }
+        }
+        a.busy = b.busy = undefined;
+        active.delete(e);
+      }
+    }
     // Decide movement and attacks from the same snapshot for both armies.
     const guards = alive.filter((a) => a.champion?.id === "argall");
     const support = alive.filter((a) =>
@@ -358,6 +643,24 @@ export function simulate(units: Fighter[], seed: number): Replay {
       const spec = a.champion,
         key = spec?.id;
       a.dx = a.dz = 0;
+      if (a.busy) continue;
+      if (a.lift > 0 || a.vy !== 0) {
+        a.vy -= 15 / hz;
+        a.lift += a.vy / hz;
+        if (a.lift <= 0) {
+          if (a.vy < -5 && a.airborne && dents.length < 220)
+            dents.push({
+              time: t,
+              x: a.x,
+              z: a.z,
+              r: Math.min(1.45, -a.vy * 0.13),
+            });
+          a.lift = 0;
+          a.vy = a.vy < -6 ? -a.vy * 0.2 : 0;
+          a.airborne = false;
+        }
+      }
+      if (a.lift > 1.33 && !a.profile.flyer && a.stat.range < 5) continue;
       if (key === "logan" && a.hp < a.stat.hp && a.reserve > 0) {
         const regen = Math.min(
           a.stat.hp - a.hp,
@@ -381,6 +684,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
         score = Infinity;
       for (const b of alive) {
         if (a.side === b.side) continue;
+        if (b.lift > Math.max(1.4, a.stat.range) && a.stat.range < 5) continue;
         const d = distance(a, b);
         const weight = a.kind === 14 && b.stat.range > 5 ? 0.1 : 1;
         const rank =
@@ -547,15 +851,18 @@ export function simulate(units: Fighter[], seed: number): Replay {
                 : key === "arcee" && b.exposed > t
                   ? 0.5
                   : 1);
-        const splash = spec
-          ? spec.splash
-          : a.kind === 4 || a.kind === 16
-            ? 2
-            : a.kind === 11
-              ? 4
-              : a.kind === 5 || a.kind === 10
-                ? 3
-                : 0;
+        const sig = trigger(a.kind, a.strikes);
+        const splash =
+          sig?.resolve(b.profile).splash ??
+          (spec
+            ? spec.splash
+            : a.kind === 4 || a.kind === 16
+              ? 2
+              : a.kind === 11
+                ? 4
+                : a.kind === 5 || a.kind === 10
+                  ? 3
+                  : 0);
         const targets = splash
           ? [
               b,
@@ -633,6 +940,21 @@ export function simulate(units: Fighter[], seed: number): Replay {
                             : 0.2;
           const hit: Hit = {
             attack: a.strikes,
+            aim:
+              spec &&
+              spec.range >= 5 &&
+              !a.profile.sonic &&
+              !a.profile.mind &&
+              !a.profile.electric &&
+              !a.profile.arcane &&
+              key !== "magneto" &&
+              key !== "john" &&
+              key !== "eve" &&
+              key !== "cecil" &&
+              sig?.art !== "missile"
+                ? [o.x, o.z, o.lift]
+                : undefined,
+            signature: sig?.name,
             secondary: o !== b,
             combo: heat
               ? "Heat vision"
@@ -671,6 +993,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
       for (let j = i + 1; j < alive.length; j++) {
         const b = alive[j],
           min = a.stat.r + b.stat.r + 0.07;
+        if (a.busy || b.busy || Math.abs(a.lift - b.lift) > 1.32) continue;
         if (Math.abs(a.x - b.x) > min || Math.abs(a.z - b.z) > min) continue;
         const d = Math.sqrt(distance(a, b));
         if (d >= min) continue;
@@ -683,29 +1006,144 @@ export function simulate(units: Fighter[], seed: number): Replay {
         b.dz += z;
       }
     }
+    fieldDamage.advance(t, (s) => {
+      const src = fighters[s.from];
+      smash(
+        s.x,
+        s.z,
+        0.61,
+        s.radius * (s.kind === "collapse" ? 0.95 : 0.87),
+        t,
+        src,
+        undefined,
+        s.depth,
+      );
+      for (const a of alive) {
+        const x = a.x - s.x,
+          z = a.z - s.z;
+        const d = Math.hypot(
+          x,
+          z,
+          a.lift + (a.champion?.flight ?? 0) * a.altitude,
+        );
+        if (d >= s.radius + a.stat.r || a.busy) continue;
+        const fall = Math.min(1, 1 - (d - a.stat.r) / s.radius);
+        const strength = (fall * s.power) / (21 * (0.64 + a.stat.r));
+        a.impulseSource = src.i;
+        a.kx += (x * strength) / (d || 1);
+        a.kz += (z * strength) / (d || 1);
+        if (strength > 0.96) {
+          a.vy = Math.max(a.vy, 2.46 * strength);
+          a.airborne = true;
+        }
+        if (a.side === src.side || fall < 0.08) continue;
+        const hit: Hit = {
+          from: s.from,
+          to: a.i,
+          time: t,
+          launch: t,
+          x: s.x,
+          z: s.z,
+          technique: "environment",
+          secondary: true,
+          combo:
+            s.kind === "fuel"
+              ? "Fuel explosion"
+              : s.kind === "collapse"
+                ? "Falling rubble"
+                : s.kind === "tree"
+                  ? "Falling trunk"
+                  : "Rock fragments",
+        };
+        hits.push(hit);
+        pending.push({ hit, power: s.power * fall });
+      }
+    });
     for (let i = pending.length - 1; i >= 0; i--) {
       const { hit, power } = pending[i];
       if (hit.time > t) continue;
       pending.splice(i, 1);
       const a = fighters[hit.to];
       if (a.hp <= 0) continue;
+      const environmental = hit.technique === "environment";
       const id = a.champion?.id,
-        effect = fighters[hit.from].champion;
+        effect = environmental ? undefined : fighters[hit.from].champion;
       const src = fighters[hit.from];
       // A strike can trade on the killing tick but a fallen fighter
       // cannot finish winding up a punch. Fired projectiles survive.
-      if (src.stat.range < 5 && deaths[src.i] < t) continue;
-      const rule = matchup(src.kind, a.kind);
-      const canDodge = a.exposed <= t && a.snared <= t && a.slow <= t;
-      if (canDodge && rule.dodge && random() < rule.dodge) {
+      const special = !!hit.technique;
+      if (
+        !environmental &&
+        src.stat.range < 5 &&
+        (deaths[src.i] < t ||
+          (!special &&
+            ((src.busy && src.busy.start < t) ||
+              Math.abs(src.lift - a.lift) > Math.max(1.45, src.stat.range) ||
+              Math.sqrt(distance(a, src)) >
+                src.stat.range + a.stat.r + Math.max(1.5, a.stat.r + 1))))
+      )
+        continue;
+      // Aimed weapons commit to the launch position. A crossing target
+      // can leave the firing line before impact. Suppression and guidance
+      // preserve target lock, and missed cannon shots can still hit scenery.
+      if (hit.aim && a.exposed <= t && a.snared <= t) {
+        const [tx, tz, ty] = hit.aim;
+        const vx = tx - hit.x,
+          vz = tz - hit.z,
+          len = Math.hypot(vx, vz) || 1;
+        const lateral = ((a.x - tx) * vz - (a.z - tz) * vx) / len;
+        if (
+          Math.hypot(lateral, a.lift - ty) >
+          a.stat.r + (src.profile.area ? 1.36 : 0.68)
+        ) {
+          hit.applied = t;
+          hit.evade = true;
+          hit.event = "Lost lock";
+          hit.damage = 0;
+          hit.miss = hit.aim;
+          if (!hit.secondary && src.stat.power > 70)
+            smash(tx, tz, ty + 0.72, 2.36, t, src);
+          continue;
+        }
+      }
+      const rule = matchup(environmental ? 11 : src.kind, a.kind);
+      const canDodge =
+        !special && !a.busy && a.exposed <= t && a.snared <= t && a.slow <= t;
+      const freePair =
+        !special &&
+        !hit.secondary &&
+        !src.busy &&
+        !a.busy &&
+        src.hp > 0 &&
+        a.respite <= t &&
+        src.respite <= t &&
+        src.stat.range < 5 &&
+        distance(src, a) < (src.stat.r + a.stat.r + 2.2) ** 2;
+      const counter =
+        freePair &&
+        canDodge &&
+        a.dodgeReady <= t &&
+        stunt() < parry(a.kind, src.kind);
+      if (counter || (canDodge && rule.dodge && random() < rule.dodge)) {
         hit.applied = t;
         hit.evade = true;
         hit.damage = 0;
         hit.event = id === "jonn" || id === "vision" ? "Phase" : "Dodge";
+        if (
+          counter ||
+          (freePair && parry(a.kind, src.kind) > 0 && a.dodgeReady <= t)
+        ) {
+          a.dodgeReady = t + 2.3;
+          link(a, src, tick, true);
+          hit.event = "Counter";
+          continue;
+        }
         a.dx += (a.i % 2 ? 1 : -1) * 0.45 * Math.cos(a.angle);
         a.dz -= (a.i % 2 ? 1 : -1) * 0.45 * Math.sin(a.angle);
         continue;
       }
+      const sig = hit.signature ? trigger(src.kind, hit.attack!) : undefined;
+      const ability = sig?.resolve(a.profile);
       const field =
         effect?.id !== "shayera" &&
         support.some(
@@ -739,24 +1177,32 @@ export function simulate(units: Fighter[], seed: number): Replay {
           : id === "eve" && fighters[hit.from].stat.range >= 5
             ? 0.44
             : 0;
-      if (guarded || resist > 0 || rule.scale < 0.7) hit.ward = true;
+      if (guarded || a.shield > t || resist > 0 || rule.scale < 0.7)
+        hit.ward = true;
       const exposed = a.exposed > t,
         trap = a.snared > t;
       const exploit =
         (exposed || trap) &&
         (effect?.id === "bruce" || effect?.id === "gambit");
       // Large explosions lose energy away from the primary victim.
-      const falloff = hit.secondary
-        ? src.profile.cyber
-          ? 0.52
-          : src.champion
-            ? 0.73
-            : 1
-        : 1;
+      const falloff = environmental
+        ? 1
+        : hit.secondary
+          ? a.profile.flyer && src.stat.range >= 5 && a.snared <= t
+            ? 0.36
+            : src.profile.cyber
+              ? 0.52
+              : src.champion
+                ? 0.73
+                : 1
+          : 1;
       const breach =
-        a.compromised > t && (src.profile.energy || src.profile.electric);
-      const chain = a.soaked > t && src.profile.electric;
-      const disrupt = a.charge > t && id === "tony" && src.profile.electric;
+        !environmental &&
+        a.compromised > t &&
+        (src.profile.energy || src.profile.electric);
+      const chain = !environmental && a.soaked > t && src.profile.electric;
+      const disrupt =
+        !environmental && a.charge > t && id === "tony" && src.profile.electric;
       const reactive = disrupt ? 0.35 : breach ? 1.62 : chain ? 1.55 : 1;
       if (effect?.id === "arthur" || effect?.id === "storm") a.soaked = t + 2.5;
       if (
@@ -777,13 +1223,26 @@ export function simulate(units: Fighter[], seed: number): Replay {
       const dmg =
         power *
         rule.scale *
+        (ability?.power ?? 1) *
+        (a.shield > t ? 0.74 : 1) *
         falloff *
         reactive *
         (field ? 0.8 : prism ? 0.895 : guarded ? 0.8 : 1) *
         (1 - resist) *
         (exploit ? 1.74 : exposed ? 1.16 : 1);
-      hit.damage = Math.min(dmg, a.hp);
-      a.hp = Math.max(0, a.hp - dmg);
+      const grab =
+        freePair &&
+        src.snared <= t &&
+        src.slow <= t &&
+        src.weakened <= t &&
+        grapple(src, a) &&
+        !hit.combo?.includes("Heat") &&
+        (src.grabs === 0 || stunt() < 0.58);
+      // Bank a lethal opening hit until the landing so a light target can
+      // actually be thrown. Other attackers can still interrupt the move.
+      const dealt = grab && dmg >= a.hp ? Math.max(0, a.hp - 1) : dmg;
+      hit.damage = Math.min(dealt, a.hp);
+      a.hp = Math.max(0, a.hp - dealt);
       hit.event = breach
         ? "Systems breach"
         : chain
@@ -799,7 +1258,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
                   : guarded
                     ? "Royal guard"
                     : rule.reason || undefined;
-      if (rule.hold) {
+      if (rule.hold && !special) {
         hit.pin = rule.hold;
         hit.grounded = a.profile.flyer;
         a.snared = Math.max(a.snared, t + rule.hold);
@@ -809,7 +1268,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
       if (rule.interrupt) a.ready = Math.max(a.ready, t + rule.interrupt);
       if (id === "panther" && src.profile.physical)
         a.stored = Math.min(110, a.stored + power * 0.35);
-      if (effect) {
+      if (effect && !special) {
         if (["scott", "clint", "bee", "sound"].includes(effect.id))
           a.exposed = t + 1.66;
         if (effect.id === "wanda") a.weakened = t + 1.67;
@@ -834,11 +1293,87 @@ export function simulate(units: Fighter[], seed: number): Replay {
         a.slow = t + 1.12;
         if (effect.id === "gda") a.ready = Math.max(a.ready, t + 0.33);
       }
+      if (ability) {
+        if (ability.pin) {
+          hit.pin = Math.max(hit.pin ?? 0, ability.pin);
+          hit.grounded = a.profile.flyer;
+          a.snared = Math.max(a.snared, t + ability.pin);
+        }
+        if (ability.stagger) a.ready = Math.max(a.ready, t + ability.stagger);
+        if (ability.slow) a.slow = Math.max(a.slow, t + ability.slow);
+        if (ability.mark) a.exposed = Math.max(a.exposed, t + ability.mark);
+        if (ability.weaken)
+          a.weakened = Math.max(a.weakened, t + ability.weaken);
+        if (ability.shield)
+          src.shield = Math.max(src.shield, t + ability.shield);
+        if (ability.heal && src.hp > 0) {
+          const n = Math.min(
+            hit.damage * ability.heal,
+            src.reserve,
+            src.stat.hp - src.hp,
+          );
+          src.hp += n;
+          src.reserve -= n;
+        }
+        const len = Math.max(0.05, Math.sqrt(distance(a, src))),
+          ux = (a.x - src.x) / len,
+          uz = (a.z - src.z) / len;
+        if (!a.busy && !grab && a.hp > 0) {
+          const mass = 1 / Math.max(1, a.stat.r * 0.85);
+          const push =
+            (ability.push ?? 0) * mass -
+            Math.min(
+              Math.max(0, len - src.stat.r - a.stat.r),
+              ability.pull ?? 0,
+            );
+          if (push) a.impulseSource = src.i;
+          a.kx += push * ux;
+          a.kz += push * uz;
+          if (ability.lift) {
+            a.airborne = true;
+            a.vy = Math.max(a.vy, Math.sqrt(30 * ability.lift * mass));
+          }
+        }
+        if (
+          ability.dash &&
+          !hit.secondary &&
+          !src.busy &&
+          !grab &&
+          src.snared <= t
+        ) {
+          const s = src.strikes % 2 ? 1 : -1;
+          if (effect?.id === "kurt") {
+            src.dx = a.x + ux * (a.stat.r + src.stat.r + 0.36) - src.x;
+            src.dz = a.z + uz * (a.stat.r + src.stat.r + 0.36) - src.z;
+          } else if (effect?.id === "spidey") {
+            src.kx += ux * ability.dash;
+            src.kz += uz * ability.dash;
+          } else {
+            src.kx += uz * s * ability.dash;
+            src.kz -= ux * s * ability.dash;
+          }
+        }
+      }
+      if (grab && a.hp > 0) link(src, a, tick, false);
+      if (
+        !special &&
+        !hit.secondary &&
+        (ability?.breakRadius ||
+          [5, 10, 11].includes(src.kind) ||
+          src.stat.power >= 98) &&
+        a.lift < 2
+      ) {
+        const r = ability?.breakRadius ?? (src.stat.range >= 5 ? 3.52 : 1.72);
+        smash(a.x, a.z, a.lift + 1, r, t, src);
+        if (r > 2 && dents.length < 220)
+          dents.push({ time: t, x: a.x, z: a.z, r: r * 0.42 });
+      }
       hit.applied = t;
       hit.fatal = a.hp === 0;
       a.impact = t;
       const attacker = fighters[hit.from];
       if (
+        !environmental &&
         (effect?.impulse || [4, 5, 11, 16].includes(attacker.kind)) &&
         (a.stat.r < 1.4 ||
           effect?.id === "magneto" ||
@@ -858,16 +1393,40 @@ export function simulate(units: Fighter[], seed: number): Replay {
         kills[attacker.i]++;
         if (humanoid(a.kind)) {
           const bearing =
-            Math.atan2(a.x - attacker.x, a.z - attacker.z) - a.angle;
+            Math.atan2(
+              a.x - (environmental ? hit.x : attacker.x),
+              a.z - (environmental ? hit.z : attacker.z),
+            ) - a.angle;
           const force =
             ([4, 5, 11, 16].includes(attacker.kind)
               ? 6.25
               : 2.26 + power * 0.029) * (a.kind === 4 ? 0.63 : 1);
+          const prev = frames.at(-1),
+            j = a.i * stride;
+          const vx = prev ? (a.x - prev[j]) * hz : 0,
+            vz = prev ? (a.z - prev[j + 1]) * hz : 0;
+          const rate = Math.min(1, 13 / Math.max(0.01, Math.hypot(vx, vz)));
+          const hover = a.champion?.flight ?? 0;
+          const height = a.lift + hover * a.altitude;
           ragdolls[a.i] = tumble(
             a.champion?.height ?? (a.kind === 4 ? 3.58 : 1.85),
             force,
             bearing,
             debris,
+            {
+              height,
+              x: rate * (vx * Math.cos(a.angle) - vz * Math.sin(a.angle)),
+              z: rate * (vx * Math.sin(a.angle) + vz * Math.cos(a.angle)),
+              y: prev
+                ? Math.min(
+                    6,
+                    Math.max(
+                      -12,
+                      (height - prev[j + 9] - hover * prev[j + 8]) * hz,
+                    ),
+                  )
+                : 0,
+            },
           );
         }
       }
@@ -884,7 +1443,59 @@ export function simulate(units: Fighter[], seed: number): Replay {
       frame[k + 6] = a.hp;
       frame[k + 7] = kills[a.i];
       frame[k + 8] = a.altitude;
+      frame[k + 9] = a.lift;
+      if (a.busy) continue;
       if (a.hp > 0) {
+        a.dx += a.kx * 0.47;
+        a.dz += a.kz * 0.47;
+        a.kx *= 0.53;
+        a.kz *= 0.53;
+        if (Math.hypot(a.kx, a.kz) > 0.12 && a.lift < 4)
+          smash(
+            a.x + a.dx,
+            a.z + a.dz,
+            a.lift + 0.63,
+            a.stat.r,
+            t,
+            fighters[a.impulseSource],
+            a,
+          );
+        // Glide around intact buildings. A charging heavy can demolish
+        // a wall. Ignore low cover under a flying or vaulting fighter.
+        for (let j = 0; j < sites.length; j++) {
+          const s = sites[j],
+            r = s.r + a.stat.r * 0.74;
+          if (
+            broken.has(j) ||
+            Math.abs(a.x + a.dx - s.x) >= r ||
+            Math.abs(a.z + a.dz - s.z) >= r ||
+            a.lift + (a.champion?.flight ?? 0) * a.altitude >= s.h ||
+            a.kind === 10
+          )
+            continue;
+          const x = a.x + a.dx - s.x,
+            z = a.z + a.dz - s.z,
+            d = Math.hypot(x, z);
+          if (d >= r) continue;
+          if (
+            a.profile.titan ||
+            a.profile.cyber ||
+            a.kind === 5 ||
+            a.kind === 4 ||
+            Math.hypot(a.kx, a.kz) > 0.18
+          ) {
+            smash(a.x + a.dx, a.z + a.dz, 0.58, a.stat.r, t, a);
+            continue;
+          }
+          const nx = d ? x / d : 1,
+            nz = d ? z / d : 0;
+          const turn =
+            (a.dx * nz - a.dz * nx >= 0 ? 1 : -1) *
+            Math.min(0.16, Math.hypot(a.dx, a.dz)) *
+            0.71;
+          a.dx += nx * (r - d) + turn * nz;
+          a.dz += nz * (r - d) - turn * nx;
+        }
         a.x += a.dx;
         a.z += a.dz;
         a.walk += Math.hypot(a.dx, a.dz);
@@ -895,6 +1506,10 @@ export function simulate(units: Fighter[], seed: number): Replay {
   }
   return {
     frames,
+    exchanges,
+    wrecks,
+    failures: fieldDamage.failures,
+    dents,
     hits,
     deaths,
     ragdolls,
