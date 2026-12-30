@@ -1,4 +1,5 @@
 import * as T from "three";
+import { stature } from "./dimensions";
 import { hero } from "./cast";
 import { type Fighter, type Replay, hz, stride, types } from "./battle";
 import { type Strike, ease } from "./motion";
@@ -18,9 +19,7 @@ export function killcam(
   const info = finishes[finish!],
     impact = info.impact;
   const frame = r.frames[Math.round(at * hz)];
-  const size = (i: number) =>
-    hero(units[i].kind)?.height ??
-    ([4, 10].includes(units[i].kind) ? 3.7 : units[i].kind === 9 ? 1.2 : 1.92);
+  const size = (i: number) => stature(units[i].kind);
   const height = Math.max(size(from), size(to));
   const dx = frame[to * stride] - frame[from * stride],
     dz = frame[to * stride + 1] - frame[from * stride + 1];

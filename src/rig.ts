@@ -249,7 +249,7 @@ export function rig(
     spear.z+=swing*.21-wind*.099;
     v=mix(v,spear,gripMask);
   }
-  if(age>0.&&seed<0.){
+  if(age>=0.&&seed<0.){
     vec3 rest=position/${h};
     vec3 hip0=vec3(0.,.462,0.), chest0=vec3(0.,.798,0.);
     vec3 a=joint(0).xyz, b=joint(1).xyz;
@@ -271,7 +271,7 @@ export function rig(
       fallen=middle+offset;
     }
     fallen.y=max(.009,fallen.y);
-    v=mix(v,fallen,smoothstep(0.,.128,age));
+    v=mix(v,fallen,pace.w<0.?1.:smoothstep(0.,.13,age));
   }else if(age>0.&&boneId>0.&&(kind==5||kind==11||kind==10)){
     bool machine=kind==5||kind==11;
     float a=seed*23.71+boneId*1.69;

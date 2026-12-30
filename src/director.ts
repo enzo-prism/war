@@ -1,3 +1,4 @@
+import { stature } from "./dimensions";
 import { killcam } from "./killcam";
 import type { Strike } from "./motion";
 import { combination, grounds } from "./sequence";
@@ -127,7 +128,7 @@ export function direct(
     const h = hero(units[i].kind);
     return new T.Vector3(
       read(0),
-      (h?.height ?? 1.95) * 0.57 + (h?.flight ?? 0) * read(8) + read(9),
+      stature(units[i].kind) * 0.57 + (h?.flight ?? 0) * read(8) + read(9),
       read(1),
     );
   }
@@ -251,18 +252,31 @@ export function direct(
         e.angle +
         Math.atan2(Math.sin(e.yaw - e.angle), Math.cos(e.yaw - e.angle)) *
           ease(0.36, 0.81, u);
-      let theta = line + angles.get(e)!;
+      const ha = stature(units[e.from].kind),
+        hb = stature(units[e.to].kind);
+      const large = Math.max(ha, hb),
+        small = Math.min(ha, hb);
+      const mismatch = ease(1.33, 2.63, large / small);
+      const broadside = angles.get(e)!;
+      let theta = line + broadside;
+      if (e.kind === "hurl" || e.kind === "slam" || e.kind === "dive") {
+        // The wind-up can turn through more than a right angle. Follow
+        // the moving line between the subjects instead of the landing ray.
+        const actual = Math.atan2(b.x - a.x, b.z - a.z);
+        theta +=
+          Math.atan2(Math.sin(actual - line), Math.cos(actual - line)) *
+          ease(-0.06, 0.15, u) *
+          (1 - ease(0.48, 0.77, u));
+      }
+      theta +=
+        Math.sign(Math.sin(broadside)) * (ha > hb ? -0.41 : 0.41) * mismatch;
+
       theta += (combination(e.kind) ? 0.56 : 0.31) * (u - 0.5);
       const shortest = Math.atan2(
         Math.sin(theta - side),
         Math.cos(theta - side),
       );
-      const h = Math.max(
-        ...[e.from, e.to].map(
-          (i) =>
-            hero(units[i].kind)?.height ?? (units[i].kind === 4 ? 3.6 : 1.94),
-        ),
-      );
+      const h = large;
       const intimate = (1 - ease(0.39, 0.72, u)) * ease(-0.1, 0.14, u);
       let focus =
         (footwork(e.kind) ? (e.kind === "vault" ? 1.37 : 0.73) : 0) +
@@ -276,6 +290,14 @@ export function direct(
       // A vertical release needs extra clearance above the score and
       // below the playback bar, especially for an inverted silhouette.
       focus = Math.max(focus, (Math.abs(a.y - b.y) + h) * 1.91);
+      if (!partner && !wide && mismatch) {
+        const close = mismatch * intimate;
+        const near = ha < hb ? a : b;
+        mid.lerp(near, 0.46 * close);
+        if (ha < hb && hero(units[e.from].kind)?.flight)
+          mid.y += (b.y + 0.1 * hb - mid.y) * close;
+        focus += close * (Math.max(4.45, small * 3.12, large * 1.04) - focus);
+      }
       if (e.kind === "bridge" || e.kind === "flip" || e.kind === "comet")
         focus += 0.49;
       if (partner) {
@@ -291,8 +313,14 @@ export function direct(
         );
         focus = Math.max(focus, (width + 0.55) / (0.324 * aspect));
       }
-      mid.y += h * 0.093 * intimate;
+      mid.y += h * (0.093 - 0.068 * mismatch) * intimate;
 
+      // See over the thrower's shoulder as the grip circles behind
+      // the body. Avoid spinning the camera a full revolution.
+      const sweep =
+        e.kind === "sweep"
+          ? ease(0.06, 0.23, u) * (1 - ease(0.56, 0.73, u))
+          : 0;
       const v = camera.position.clone().sub(aim);
       const ang = side + r * shortest;
       const d = Math.hypot(v.x, v.z) * (1 - r) + focus * r;
@@ -304,7 +332,7 @@ export function direct(
           r *
             ((partner ? 1.32 : 0.65) +
               (units.length > 6 ? 1.91 : 0) +
-              focus * 0.087 +
+              focus * (0.087 + 0.72 * sweep) +
               released * 2.65 -
               intimate * 0.81),
         aim.z + Math.cos(ang) * d,

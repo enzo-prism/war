@@ -16,7 +16,7 @@ function profile(d: Dent, x: number, z: number) {
 const grow = (t: number) => 1 - (1 - Math.min(1, Math.max(0, t * 5.6))) ** 3;
 const limit = (y: number) => Math.max(-0.81, Math.min(0.35, y));
 export function ground(
-  replay: Replay | undefined,
+  replay: Pick<Replay, "dents"> | undefined,
   t: number,
   x: number,
   z: number,
@@ -30,6 +30,39 @@ export function ground(
   }
   return limit(y);
 }
+// The render root descends with a new crater. A hand on its rim and a
+// shoulder in the basin need different support heights in that local frame.
+export function landingFloor(
+  dents: Dent[],
+  t: number,
+  x: number,
+  z: number,
+  yaw: number,
+  h: number,
+) {
+  const nearby = {
+    dents: dents.filter(
+      (d) => Math.abs(d.x - x) < d.r + 2 * h && Math.abs(d.z - z) < d.r + 2 * h,
+    ),
+  };
+  if (!nearby.dents.length) return;
+  const c = h * Math.cos(yaw),
+    s = h * Math.sin(yaw);
+  let at = -1,
+    base = 0;
+  return (u: number, v: number, age: number) => {
+    if (at !== age) {
+      at = age;
+      base = ground(nearby, t + age, x, z);
+    }
+    return Math.max(
+      0,
+      (ground(nearby, t + age, x + c * u + s * v, z + c * v - s * u) - base) /
+        h,
+    );
+  };
+}
+
 export function excavate(g: BufferGeometry) {
   const p = g.attributes.position,
     c = g.attributes.color;

@@ -2,6 +2,9 @@ import { sampleForm, timing } from "./formPose";
 import { finishAt, finishMotion, writeFinish } from "./finishPose";
 import { locomotion } from "./footwork";
 import { alignBody, articulate } from "./articulation";
+import { contacts, type BodyPose } from "./contact";
+import { thrown } from "./throw";
+import { stature } from "./dimensions";
 import { reach } from "./reach";
 import { balance, combination } from "./sequence";
 import { weaponState } from "./weaponState";
@@ -27,8 +30,7 @@ import {
 import { physicsHz, poseSize } from "./physics";
 import { rig, seams } from "./rig";
 import { type Fighter, type Replay, hz, stride, types } from "./battle.ts";
-const base = new T.Object3D(),
-  pivot = new T.Object3D(),
+const pivot = new T.Object3D(),
   matrix = new T.Matrix4();
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 export function stance(
@@ -90,7 +92,12 @@ export function stance(
   const guard = dodge || incoming?.guarded || !!incoming?.hit.ward;
   const reaction =
     ease(0, 0.052, elapsed) * (1 - ease(0.054, 0.36, elapsed)) * (dead ? 0 : 1);
-  const hit = reaction * (incoming?.strength || 0) * (guard ? 0.49 : 1);
+  const inertia = Math.min(
+    1.25,
+    Math.max(0.32, Math.pow(1.9 / stature(k), 0.72)),
+  );
+  const hit =
+    reaction * (incoming?.strength || 0) * (guard ? 0.49 : 1) * inertia;
   const sideHit = incoming
     ? incoming.dx * Math.cos(yaw) - incoming.dz * Math.sin(yaw)
     : 0;
@@ -251,7 +258,7 @@ export function stance(
     hoist = 0,
     flail = 0,
     brace = 0;
-  const height = spec?.height ?? (k === 4 ? 3.58 : 1.8);
+  const height = stature(k);
   const extra = read(9, 0);
   base.position.y += extra;
   const pair = sheet?.pairs[i].find(
@@ -450,7 +457,7 @@ export function stance(
   if (!dead && !pair && incoming?.move && !machine) {
     const s =
       incoming.dx * Math.cos(yaw) - incoming.dz * Math.sin(yaw) >= 0 ? 1 : -1;
-    const recoil = reaction * (guard ? 0.34 : 1);
+    const recoil = reaction * (guard ? 0.34 : 1) * inertia;
     if (incoming.region === 3) {
       base.rotation.z += s * 0.22 * recoil;
       base.position.y -= 0.14 * recoil;
@@ -547,42 +554,29 @@ export function stance(
         ? Math.max((carrier ? 0 : 0.54) * hold, ease(0, 0.15, letGo)) * fade
         : 0;
       brace = !carrier && air ? (1 - ease(0.36, 0.55, p)) * lock : 0;
-      const turns =
-        pair.kind === "crusher"
-          ? 1.5
-          : pair.kind === "sweep"
-            ? 1.57
-            : pair.kind === "check" || pair.kind === "rebound"
-              ? 0.12
-              : pair.kind === "rush"
-                ? 0.32
-                : 2;
-      const tumble = tossed
-        ? (ease(0, 1, letGo) * turns +
-            (1 - fade) * (2 * Math.round(turns / 2) - turns)) *
-          Math.PI *
-          pair.hand
-        : 0;
-      const smash = ease(0.69, 0.99, letGo);
+      const thrownBody = tossed ? thrown(pair, time, height) : undefined;
       const hook = air ? ease(0.21, 0.33, p) * (1 - ease(0.34, 0.44, p)) : 0;
-      let pitch = tossed
-        ? -0.37 * hold - 0.67 * punch - 1.34 * drop - 1.46 * smash
-        : 0.24 * hold + 0.52 * drop - 0.56 * hoist + 0.39 * punch - 0.45 * hook;
-      if (beats[pair.kind]) {
-        pitch *= tossed ? 0.69 : 0.36;
-        if (pair.kind === "crusher" && tossed)
-          pitch -= 1.63 * ease(0.29, 0.58, p) * (1 - letGo);
-        if (pair.kind === "catch" && tossed)
-          pitch += 0.82 * ease(0.04, 0.13, p) * (1 - ease(0.31, 0.46, p));
-        if (pair.kind === "check" && !tossed) pitch = 0;
-      }
-      const roll = tossed
-        ? pair.hand * (hold * 0.38 + drop * 1.26)
-        : pair.hand * 0.26 * swing;
-      const dip = tossed ? height * 0.32 * smash : 0.012;
+      const turn = thrownBody
+        ? Math.round(thrownBody.pitch / (2 * Math.PI)) *
+          2 *
+          Math.PI *
+          (1 - fade)
+        : 0;
+      const pitch =
+        thrownBody?.pitch ??
+        (pair.kind === "check"
+          ? 0
+          : (beats[pair.kind] ? 0.36 : 1) *
+            (0.24 * hold +
+              0.52 * drop -
+              0.56 * hoist +
+              0.39 * punch -
+              0.45 * hook));
+      const roll = thrownBody?.roll ?? pair.hand * 0.26 * swing;
+      const dip = thrownBody ? height * thrownBody.dip : 0.012;
       const weight = 1 - Math.min(1, a);
       base.rotation.set(
-        base.rotation.x * weight + pitch * fade + tumble,
+        base.rotation.x * weight + pitch * fade + turn,
         yaw,
         base.rotation.z * weight + roll * fade,
         "YXZ",
@@ -592,7 +586,7 @@ export function stance(
         .clone()
         .sub(centre.applyQuaternion(base.quaternion));
       base.position.lerp(
-        new T.Vector3(x, extra - dip * fade * ease(0.88, 1, p), z).add(offset),
+        new T.Vector3(x, extra - dip * fade, z).add(offset),
         a,
       );
     }
@@ -603,15 +597,18 @@ export function stance(
     base.rotation.z += 0.49 * f * Math.sin(3.1 * time + i);
     base.rotation.x -= 0.69 * f;
   }
+  const thrownDeath = dead && sheet?.fallen[i]?.hit.thrown;
   if (dead && ragdoll) {
     base.position.set(
       x,
-      (extra + (spec?.flight ?? 0) * flight) * (1 - ease(0, 0.13, death)),
+      thrownDeath
+        ? 0
+        : (extra + (spec?.flight ?? 0) * flight) * (1 - ease(0, 0.13, death)),
       z,
     );
     base.rotation.set(0, yaw, 0);
   }
-  if (finish && (!dead || ragdoll)) {
+  if (finish && !thrownDeath && (!dead || ragdoll)) {
     const {
       a,
       w,
@@ -819,6 +816,7 @@ export function stance(
     floor,
     finish,
     inExchange: !!pair,
+    pair,
     paired: [gripWeight, hoist, flail, brace],
     walk,
     moving: pair ? 0 : moving,
@@ -1007,6 +1005,16 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
   const frustum = new T.Frustum(),
     projection = new T.Matrix4(),
     bound = new T.Sphere();
+  const bodies: BodyPose[] = units.map((u, i) => ({
+    i,
+    k: u.kind,
+    root: new T.Object3D(),
+    floor: 0,
+    data: new Float32Array(0),
+    dead: false,
+    flight: 0,
+  }));
+  const sampled: ReturnType<typeof stance>[] = [];
   function pose(time: number, replay?: Replay, camera?: T.PerspectiveCamera) {
     clock.value = time;
     if (camera) {
@@ -1023,18 +1031,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
     const scars = replay ? injuries(replay, units) : undefined;
     occlusion.count = 0;
     circles.forEach((m) => (m.count = 0));
-    for (const {
-      kind: k,
-      ids,
-      poses,
-      incidents,
-      body,
-      far,
-      gear,
-      horse,
-      driver,
-      side,
-    } of groups.values()) {
+    for (const { kind: k, ids, incidents } of groups.values()) {
       if (incidents) {
         const data = incidents.image.data as unknown as Float32Array;
         if (scars && sheet)
@@ -1095,40 +1092,41 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         }
         incidents.needsUpdate = true;
       }
-      const parts = [body, horse, driver, gear];
-      const all = far ? [...parts, far] : parts;
-      for (const m of all) if (m) m.count = 0;
       for (const [slot, i] of ids.entries()) {
+        const card = bodies[i],
+          base = card.root;
+        const state = (sampled[i] = stance(
+          base,
+          units[i],
+          i,
+          time,
+          replay,
+          sheet,
+        ));
         const {
+          dead,
           floor,
           finish,
           inExchange,
-          paired,
-          x,
-          z,
-          dead,
-          death,
           walk,
           moving,
           flight,
-          idle,
-          wind,
-          follow,
-          facing,
-          guard,
           reaction,
-          alt,
-          special,
-          variant,
+          wind,
           attack,
-          grip,
-          recoil,
-          ragdoll,
-          collapse,
-          lift,
-        } = stance(base, units[i], i, time, replay, sheet);
-        if (!dead) total[side]++;
-        if (!body) continue;
+          follow,
+        } = state;
+        card.gear = state.grip;
+        card.dead = dead;
+        card.floor = floor;
+        card.pair = state.pair;
+        card.finish = finish;
+        card.flight = flight;
+        if (incidents && !card.data.length) {
+          const buffer = incidents.image.data as unknown as Float32Array;
+          card.data = buffer.subarray(slot * width * 4, (slot + 1) * width * 4);
+        }
+        if (dead && sheet?.fallen[i]?.hit.thrown) card.data[107] = -1;
         const spec = hero(k);
         if (!dead && incidents && replay && !inExchange) {
           const row = incidents.image.data as unknown as Float32Array;
@@ -1187,8 +1185,63 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
               slot * width * 4,
             );
         }
+      }
+    }
+    if (replay && sheet) contacts(bodies, sheet, time, replay);
+    for (const {
+      kind: k,
+      ids,
+      poses,
+      incidents,
+      body,
+      far,
+      gear,
+      horse,
+      driver,
+      side,
+    } of groups.values()) {
+      const parts = [body, horse, driver, gear];
+      const all = far ? [...parts, far] : parts;
+      for (const m of all) if (m) m.count = 0;
+      for (const [slot, i] of ids.entries()) {
+        const base = bodies[i].root;
+        const {
+          floor,
+          finish,
+          inExchange,
+          paired,
+          x,
+          z,
+          dead,
+          death,
+          walk,
+          moving,
+          flight,
+          idle,
+          wind,
+          follow,
+          facing,
+          guard,
+          reaction,
+          alt,
+          special,
+          variant,
+          attack,
+          grip,
+          recoil,
+          ragdoll,
+          collapse,
+          lift,
+        } = sampled[i];
+        if (!dead) total[side]++;
+        if (!body) continue;
+        const spec = hero(k);
         if (spec && camera) {
-          bound.center.set(x, base.position.y + spec.height * 0.53, z);
+          bound.center.set(
+            base.position.x,
+            base.position.y + spec.height * 0.53,
+            base.position.z,
+          );
           bound.radius = spec.height * (dead ? 3.5 : 1.39) + 1.8;
           if (!frustum.intersectsSphere(bound)) continue;
         }

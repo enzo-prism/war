@@ -1,5 +1,6 @@
 // A small position-based dynamics solver run only for the first seconds
 // following a fatal impact. Points are in the victim's local facing frame.
+import type { ReleasePose } from "./throw.ts";
 import type { releasePhysics } from "./finish.ts";
 export const physicsHz = 30;
 export const bones = [
@@ -51,13 +52,35 @@ export function tumble(
   random: () => number,
   carry = { height: 0, x: 0, y: 0, z: 0 },
   release?: ReturnType<typeof releasePhysics>,
+  pose?: ReleasePose,
+  terrain?: (x: number, z: number, age: number) => number,
 ) {
-  const dt = 1 / physicsHz,
+  const substeps = 2,
+    dt = 1 / (physicsHz * substeps),
     frames = 66;
   const velocity = force / height;
   const points = bones.map(([x, y, z], j) => {
     const restY = y;
-    if (release) {
+    if (pose) {
+      // Rotate about the exact pivot used by the live throw. Keep the
+      // thrown arms away from the chest so they can catch the ground.
+      const { centre, pitch, roll, dip } = pose;
+      if (j === 3 || j === 4) {
+        x *= 1.56;
+        y += 0.152;
+        z += 0.096;
+      }
+      if (j === 7 || j === 8) {
+        x *= 1.31;
+        y += 0.023;
+      }
+      const local = y - centre;
+      const rx = x * Math.cos(roll) - local * Math.sin(roll);
+      const ry = x * Math.sin(roll) + local * Math.cos(roll);
+      x = rx;
+      y = centre - dip + ry * Math.cos(pitch) - z * Math.sin(pitch);
+      z = ry * Math.sin(pitch) + z * Math.cos(pitch);
+    } else if (release) {
       // Seed the solver with a bent, braced figure. Rotate around the pelvis
       // before applying velocity so the first frame retains the incoming lean.
       const bend =
@@ -108,28 +131,35 @@ export function tumble(
               : 0.64;
       const local = Math.exp(-((restY - focus) ** 2) / 0.034);
       const outward = (torn ? 2.13 : 0.84 + 0.44 * local) * release.forward;
-      const front =
-        outward * (0.7 + 0.46 * (y - carry.height / height)) + 0.21 * carry.z;
+      const front = outward * (0.7 + 0.46 * restY) * (pose ? 0.29 : 1);
       const side =
         spin +
-        0.22 * carry.x +
         release.spin * z +
         (release.region === 2 ? 0.52 * local * release.spin : 0);
+      // Translation is already in the victim's frame. Only rotate the
+      // local strike, or sideways throws can reverse on hitting the ground.
+      const inertia = pose ? 0.76 : 0.31;
       const impulse = dt / height;
       return {
         x,
         y,
         z,
         torn,
-        px: x - (Math.sin(a) * front + Math.cos(a) * side) * impulse,
+        px:
+          x -
+          (Math.sin(a) * front + Math.cos(a) * side + inertia * carry.x) *
+            impulse,
         py:
           y -
-          (release.up +
-            0.22 * carry.y +
+          (release.up * (pose ? 0.18 : 1) +
+            inertia * carry.y +
             (torn ? 3.8 : 0.12) +
             release.spin * x) *
             impulse,
-        pz: z - (Math.cos(a) * front - Math.sin(a) * side) * impulse,
+        pz:
+          z -
+          (Math.cos(a) * front - Math.sin(a) * side + inertia * carry.z) *
+            impulse,
       };
     }
     const impulse = torn ? 2 : 1;
@@ -143,9 +173,24 @@ export function tumble(
       py:
         y -
         (carry.y / height + random() * 0.67 + speed * (torn ? 1.24 : 0.6)) * dt,
-      pz: z - (Math.cos(bearing) * speed + 0.32) * dt * impulse,
+      pz:
+        z -
+        (Math.cos(bearing) * speed + 0.32 + carry.z / height) * dt * impulse,
     };
   });
+  const radii = [
+    0.082, 0.103, 0.079, 0.046, 0.046, 0.052, 0.052, 0.049, 0.049, 0.057, 0.057,
+  ];
+  const inverseMass = [
+    0.26, 0.21, 0.54, 1, 1, 0.89, 0.89, 0.74, 0.74, 0.58, 0.58,
+  ];
+  if (pose) {
+    const lift = Math.max(0, ...points.map((p, i) => radii[i] - p.y));
+    for (const p of points) {
+      p.y += lift;
+      p.py += lift;
+    }
+  }
   for (let i = 3; i < 7; i++)
     if (points[i].torn) {
       const p = points[i],
@@ -157,8 +202,29 @@ export function tumble(
     }
   // Use the same rest lengths even when different points leave at
   // different velocities. The link to a detached head is dropped.
+  // Negative stiffness denotes unilateral constraints. Knees and elbows
+  // can fold, but the skull and hands cannot pass through the torso.
+  const stops = [
+    [2, 3, -0.13],
+    [2, 4, -0.13],
+    [0, 3, -0.14],
+    [0, 4, -0.14],
+    [1, 3, -0.16],
+    [1, 4, -0.16],
+    [0, 5, -0.17],
+    [0, 6, -0.17],
+    [3, 4, -0.084],
+    [5, 6, -0.096],
+    [9, 10, -0.109],
+    [1, 5, -0.24],
+    [1, 6, -0.24],
+  ];
   const links = constraints
-    .filter(([a, b]) => (!points[a].torn && !points[b].torn) || a - b === 4)
+    .concat(stops)
+    .filter(
+      ([a, b]) =>
+        (!points[a].torn && !points[b].torn) || (a - b === 4 && a >= 7),
+    )
     .map(([a, b, stiffness]) => {
       const p = points[a],
         q = points[b];
@@ -167,11 +233,16 @@ export function tumble(
       return {
         p,
         q,
-        length: Math.hypot(v[0] - w[0], v[1] - w[1], v[2] - w[2]),
+        ratio: inverseMass[a] / (inverseMass[a] + inverseMass[b]),
+        length:
+          stiffness < 0
+            ? -stiffness
+            : Math.hypot(v[0] - w[0], v[1] - w[1], v[2] - w[2]),
         stiffness,
       };
     });
   const data = new Float32Array(frames * poseSize);
+  const support = radii.slice();
   for (let f = 0; f < frames; f++) {
     for (const [i, p] of points.entries()) {
       const offset = f * poseSize + 4 * i;
@@ -179,39 +250,62 @@ export function tumble(
       data[offset + 1] = p.y;
       data[offset + 2] = p.z;
       data[offset + 3] = Number(p.torn);
-      const { x, y, z, px, py, pz } = p;
-      const drag =
-        y <= 0.084
-          ? Math.max(0.36, 0.85 - 1.62 * Math.hypot(x - px, z - pz))
-          : 0.994;
-      p.px = x;
-      p.py = y;
-      p.pz = z;
-      p.x += (x - px) * drag;
-      p.y += (y - py) * 0.99 - (9.81 * dt * dt) / height;
-      p.z += (z - pz) * drag;
     }
-    for (let iteration = 0; iteration < 7; iteration++) {
-      for (const { p, q, length, stiffness } of links) {
-        const x = q.x - p.x,
-          y = q.y - p.y,
-          z = q.z - p.z;
-        const scale =
-          0.5 * stiffness * (1 - length / (Math.hypot(x, y, z) || 0.001));
-        p.x += scale * x;
-        p.y += scale * y;
-        p.z += scale * z;
-        q.x -= scale * x;
-        q.y -= scale * y;
-        q.z -= scale * z;
+    for (let step = 0; step < substeps; step++) {
+      for (const p of points) {
+        const { x, y, z, px, py, pz } = p;
+        p.px = x;
+        p.py = y;
+        p.pz = z;
+        p.x += (x - px) * 0.997;
+        p.y += (y - py) * 0.997 - (9.81 * dt * dt) / height;
+        p.z += (z - pz) * 0.997;
       }
-      for (const [i, p] of points.entries()) {
-        const radius =
-          i === 1 ? 0.103 : i === 0 ? 0.082 : i === 2 ? 0.079 : 0.054;
-        if (p.y < radius) {
-          const speed = p.py - p.y;
-          if (speed > 0) p.py = radius - Math.max(0, speed - 0.009) * 0.24;
-          p.y = radius;
+      if (terrain) {
+        const age = (f * substeps + step + 1) * dt;
+        for (let j = 0; j < points.length; j++)
+          support[j] = radii[j] + terrain(points[j].x, points[j].z, age);
+      }
+      for (let iteration = 0; iteration < 5; iteration++) {
+        for (const { p, q, length, stiffness, ratio } of links) {
+          const x = q.x - p.x,
+            y = q.y - p.y,
+            z = q.z - p.z;
+          const sq = x * x + y * y + z * z;
+          if (stiffness < 0 && sq >= length * length) continue;
+          const corr =
+            (stiffness < 0 ? 0.72 : stiffness) *
+            (1 - length / (Math.sqrt(sq) || 0.001));
+          const a = ratio * corr,
+            b = corr - a;
+          p.x += a * x;
+          p.y += a * y;
+          p.z += a * z;
+          q.x -= b * x;
+          q.y -= b * y;
+          q.z -= b * z;
+        }
+        for (let j = 0; j < points.length; j++) {
+          const p = points[j],
+            floor = support[j];
+          if (p.y >= floor) continue;
+          const normal = Math.max(0, p.py - p.y);
+          const vx = p.x - p.px,
+            vz = p.z - p.pz;
+          const friction = Math.min(
+            1,
+            (0.63 * normal) / (Math.hypot(vx, vz) || 1),
+          );
+          p.px += friction * vx;
+          p.pz += friction * vz;
+          p.y = floor;
+          // Resting contacts dissipate small vibrations. Only the first
+          // projection of a hard impact returns a fraction of its speed.
+          p.py =
+            floor -
+            (iteration === 0
+              ? 0.21 * Math.max(0, normal - (0.48 * dt) / height)
+              : 0);
         }
       }
     }

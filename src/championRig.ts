@@ -489,7 +489,7 @@ export function championRig(
       p.yz=spin(lean*(.33+.67*spine))*p.yz;
       p.y+=loc*(1.+.009*idle);
     }
-    if(age>0.&&action.y<0.){
+    if(age>=0.&&action.y<0.){
       vec3 hip=joint(0).xyz,chest=joint(1).xyz;
       vec3 rest=mix(normal,position*.5,loc);
       if(actor>=77&&detail.x>=10.&&detail.x<=12.)rest=mix(rest,vec3(hand*.152*b,.416,0.)*loc,loc*smoothstep(0.,.13,age));
@@ -511,7 +511,7 @@ export function championRig(
         if(part==10||part==11)fallen.y=mix(fallen.y,.014,smoothstep(.05,.59,age));
         fallen*=2.;
       }
-      p=mix(p,fallen,smoothstep(0.,.13,age));
+      p=mix(p,fallen,pace.w<0.?1.:smoothstep(0.,.13,age));
     }
     if(alt>0.){
       float fold=smoothstep(.08,.85,alt);

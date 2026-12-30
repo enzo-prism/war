@@ -208,6 +208,42 @@ export function landscape(
     obj(18, x, z, (0.014 + rand() ** 4 * 0.161) * Math.min(1, d / 15), 1.2);
   }
   const pebble = new T.IcosahedronGeometry(0.58, 0).translate(0, 0.36, 0);
+  // Keep instancing, and restore the original transform when a tree
+  // leaves the lens-to-subject segment (including on reverse seeks).
+  const foliage: {
+    item: T.InstancedMesh;
+    poses: T.Matrix4[];
+    hidden: Uint8Array;
+    radius: number;
+  }[] = [];
+  const invisible = new T.Matrix4().makeScale(0, 0, 0);
+  function clearView(eye: T.Vector3, aim: T.Vector3) {
+    const dx = aim.x - eye.x,
+      dz = aim.z - eye.z,
+      den = dx * dx + dz * dz || 1;
+    for (const { item, poses, hidden, radius } of foliage) {
+      const s = props.scale.x;
+      for (let i = 0; i < poses.length; i++) {
+        const m = poses[i].elements,
+          h = m[5];
+        const x = m[12] * s - eye.x,
+          z = m[14] * s - eye.z;
+        const u = (x * dx + z * dz) / den,
+          y = eye.y + (aim.y - eye.y) * u;
+        const hide = Number(
+          u > -0.08 &&
+            u < 0.98 &&
+            y < m[13] + h * 1.04 &&
+            (x - u * dx) ** 2 + (z - u * dz) ** 2 <
+              (radius * h * s + 0.47) ** 2,
+        );
+        if (hidden[i] === hide) continue;
+        hidden[i] = hide;
+        item.setMatrixAt(i, hide ? invisible : poses[i]);
+        item.instanceMatrix.needsUpdate = true;
+      }
+    }
+  }
   const tasks = [...groups].map(async ([k, poses]) => {
     const { geometry, material } = await model(k);
     if (disposed) return;
@@ -226,6 +262,15 @@ export function landscape(
       poses.length,
     );
     poses.forEach((m, i) => item.setMatrixAt(i, m));
+    if ([20, 22, 24].includes(k)) {
+      item.computeBoundingSphere();
+      foliage.push({
+        item,
+        poses,
+        hidden: new Uint8Array(poses.length),
+        radius: k === 22 ? 0.205 : 0.33,
+      });
+    }
     item.castShadow = k !== 18;
     item.receiveShadow = true;
     props.add(item);
@@ -244,7 +289,14 @@ export function landscape(
       mat.normalMap!.repeat.setScalar(37 * n);
       scene.fog = new T.Fog(haze, 31 * n, (jungle ? 90 : 140) * n);
     },
-    animate(t: number, replay?: Replay, quality = 2) {
+    animate(
+      t: number,
+      replay: Replay | undefined,
+      quality: number,
+      eye: T.Vector3,
+      aim: T.Vector3,
+    ) {
+      clearView(eye, aim);
       leaves.count = Math.floor(
         leaves.instanceMatrix.count * [0.13, 0.56, 0.9, 1][quality],
       );

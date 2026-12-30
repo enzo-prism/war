@@ -1,5 +1,6 @@
 import { combination, sequence } from "./sequence.ts";
 import { profiles } from "./affinity.ts";
+import { stature } from "./dimensions.ts";
 import { hero } from "./cast.ts";
 import type { Fighter } from "./battle.ts";
 
@@ -131,6 +132,7 @@ export type Exchange = {
   angle: number;
   yaw: number;
   reach: number;
+  climb?: number;
   distance: number;
   rise: number;
   hand: number;
@@ -359,8 +361,8 @@ export function plan(
   if (kind === "check" || kind === "rebound") distance = reach + 3.6;
   if (kind === "slam" || kind === "crusher") distance = reach + 0.72;
   if (kind === "reversal") distance = reach + 2.16;
-  const height = hero(a.kind)?.height ?? (a.kind === 4 ? 3.58 : 1.85);
-  const target = hero(b.kind)?.height ?? (b.kind === 4 ? 3.58 : 1.85);
+  const height = stature(a.kind);
+  const target = stature(b.kind);
   return {
     from: a.i,
     to: b.i,
@@ -380,6 +382,7 @@ export function plan(
     hand,
     site,
     rise: 4.8 + roll * 1.7,
+    climb: a.profile.flyer ? Math.max(0, 0.695 * target - 0.79 * height) : 0,
     lift: Math.max(0.12, height * 0.81 - target * 0.61),
     carry: airborne(kind) ? Math.max(0, distance - reach - 5.6) : 0,
   };
@@ -669,7 +672,7 @@ export function stage(e: Exchange, t: number) {
   const dx = Math.sin(theta),
     dz = Math.cos(theta);
   const lock = smooth(p / 0.17),
-    travel = letGo * (1.31 - 0.31 * letGo);
+    travel = e.kind === "hurl" ? letGo : letGo * (1.31 - 0.31 * letGo);
   const drift = e.carry * wind;
   const weave = air
     ? Math.sin(p * Math.PI * 2) * e.hand * 1.07 * (1 - wind * 0.6) * (1 - letGo)
@@ -678,10 +681,23 @@ export function stage(e: Exchange, t: number) {
     az = e.az + drift * dz - weave * dx;
   const drop = 1 - letGo * letGo;
   let aHeight = air ? lerp(e.ay, e.rise, lift) * drop : e.ay * (1 - lock);
+  if (e.climb && !reverse && !slip) {
+    const follow = air ? 1 : Math.min(1, e.climb / 1.3);
+    aHeight +=
+      (e.climb + (e.kind === "slam" ? 1.03 : air ? 0 : 0.29)) *
+      follow *
+      lock *
+      drop;
+  }
   let bHeight = air
     ? lerp(e.by, e.rise + 0.48 * thrust, lift) * drop
     : lerp(e.by, e.lift + (e.kind === "slam" ? 1.1 : 0.21), lift) * drop;
-  if (e.kind === "hurl") bHeight += 0.95 * Math.sin(Math.PI * letGo);
+  if (e.kind === "hurl" && letGo > 0) {
+    // Solve launch velocity from the scheduled landing and release height.
+    const duration = (e.end - e.start) * (1 - r);
+    bHeight =
+      (1 - letGo) * (e.lift + 0.21 + 4.905 * duration * duration * letGo);
+  }
   let aMove = 0,
     bMove = lerp(
       e.reach + (air ? 0.41 * thrust : 0),

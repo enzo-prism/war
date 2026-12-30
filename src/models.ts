@@ -118,10 +118,8 @@ export const assets =
   );
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 const loader = new GLTFLoader();
-export const heights = [
-  1.87, 2.04, 1.84, 3.09, 3.58, 2.94, 1.84, 1.81, 1.68, 1.29, 4.92, 3.94, 1.83,
-  1.99, 1.79, 2.06, 1.45, 2.26,
-];
+import { modelHeights as heights } from "./dimensions";
+export { heights };
 export type Asset = {
   geometry: T.BufferGeometry;
   material: T.MeshStandardMaterial;

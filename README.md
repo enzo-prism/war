@@ -27,7 +27,7 @@ Start either 2v2 battle, choose **0.25×** and use **Next combo** or **J** to fr
 - [Wonder Woman vs Supergirl](https://war-battlefield.vercel.app/?duel=diana,kara&map=desert&seed=2223) shows the aerial pursuit, answering hook and heel drop.
 - [Nightcrawler vs Black Panther](https://war-battlefield.vercel.app/?duel=kurt,panther&map=jungle&seed=2223) shows the two crossing passes and reappearing kick.
 
-All three participants in a team move are real units. A nearby ally can interrupt or join a grapple. A knockout can end the exchange early. The game uses authored paths, sampled poses and bounded arm reach. Contact points are approximate, particularly with different body sizes, weapons and classic troops.
+All three participants in a team move are real units. A nearby ally can interrupt or join a grapple. A knockout can end the exchange early. Both fighters are posed before the arm solve. The thrower can squat, rise in flight or brace against a much taller opponent’s thigh. Arms follow moving contact points until release. These are anatomical approximations, so bulky armor, weapons and creatures can still clip.
 
 ## Blade duels
 
@@ -153,7 +153,8 @@ Add `profile=1` to any replay URL to enable GPU timing where available. Inspect 
 
 - `src/battle.ts` advances targeting, movement, pair separation, weapon cooldowns, projectile travel and damage at 15 fixed simulation ticks per second. A worker computes the full timeline before playback. Elimination wins, simultaneous elimination or reaching the three-minute limit with both sides alive is a draw.
 - `src/finish.ts` selects one of 242 finishers after lethal damage resolves. `src/finishPose.ts` combines shared pose tracks and root motion around the actual strike, yielding to an existing paired exchange. `src/finishTrails.ts` draws sweeping impact edges. `src/killcam.ts` follows the simulated chest after release.
-- `src/physics.ts` computes eleven-point humanoid falls with gravity, joint separation and ground friction at 30 Hz. Replays interpolate saved positions. Vehicles and creatures use procedural death animations.
+- `src/physics.ts` solves eleven-point humanoid falls at 60 Hz and stores them at 30 Hz. Throw orientation and local momentum carry into the fall. Mass-weighted bones, minimum joint clearances, bounce and sliding friction run in the worker. Replays interpolate saved positions. Vehicles and creatures use procedural death animations.
+- `src/contact.ts` solves hand and weapon targets against the posed opponent, distributes the reach through the shoulders and legs, and samples directional hit reactions. `src/throw.ts` shares the rotation and pivot between the live animation and the first frame of a fall.
 - `src/clash.ts` coordinates grabs, throws, reversals, aerial takedowns and counters. `src/powers.ts` defines 72 additional signature attacks and their target-dependent effects.
 - `src/destruction.ts` schedules shock propagation and secondary failures. `src/ruins.ts` builds structures from separate pieces. `src/fracture.ts` precomputes 24 Hz fragment motion with angular velocity, mass-weighted collisions and ground friction. `src/ground.ts` updates only the affected regions of the ground mesh.
 - `src/actors.ts` and `src/rig.ts` batch models by team and type, then animate them with vertex weights and per-instance attributes. Animation and effects run on replay time so you can inspect a paused impact from another angle.

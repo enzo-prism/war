@@ -468,11 +468,26 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
       time,
       replay && auto() ? score(replay, units).events : undefined,
     );
-    terrain.animate(time, replay, lens.quality());
+    terrain.animate(
+      time,
+      replay,
+      lens.quality(),
+      camera.position,
+      controls.target,
+    );
     buildings.update(time, replay, camera, controls.target);
     objects.update(time, replay, camera, controls.target);
     flags.forEach((f, s) => {
+      const banner = f.root.position.clone();
+      banner.x += s ? 1.26 : -1.26;
+      banner.y += 4.65;
+      const blocked =
+        rail &&
+        new T.Line3(camera.position, controls.target)
+          .closestPointToPoint(banner, true, new T.Vector3())
+          .distanceTo(banner) < 4.1;
       f.root.visible =
+        !blocked &&
         units.some((u) => u.side === s) &&
         (!replay ||
           (camera.position.distanceTo(f.root.position) > 10 &&

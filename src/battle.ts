@@ -24,6 +24,9 @@ import {
 } from "./clash.ts";
 import { profiles, matchup } from "./affinity.ts";
 import { cast, hero, start } from "./cast.ts";
+import { landingFloor } from "./ground.ts";
+import { releasePose } from "./throw.ts";
+import { stature } from "./dimensions.ts";
 import { humanoid, tumble } from "./physics.ts";
 export const types = [
   {
@@ -308,6 +311,7 @@ export type Hit = {
   fatal?: boolean;
   finish?: Finish;
   liftAtDeath?: number;
+  thrown?: boolean;
   hand?: number;
   signature?: string;
   aim?: [number, number, number];
@@ -1673,8 +1677,30 @@ export function simulate(units: Fighter[], seed: number): Replay {
           const rate = Math.min(1, 13 / Math.max(0.01, Math.hypot(vx, vz)));
           const hover = a.champion?.flight ?? 0;
           const height = a.lift + hover * a.altitude + (hit.liftAtDeath ?? 0);
+          const engaged = a.busy;
+          const carried =
+            engaged &&
+            !footwork(engaged.kind) &&
+            engaged.kind !== "riposte" &&
+            (engaged.kind === "reversal" ? engaged.from : engaged.to) === a.i &&
+            t - engaged.start > 0.16;
+          const landing = carried
+            ? engaged
+            : hit.technique === "landing"
+              ? exchanges.find(
+                  (e) =>
+                    (e.kind === "reversal" ? e.from : e.to) === a.i &&
+                    e.start <= t &&
+                    t <= (e.abort ?? e.end) + 1 / hz &&
+                    !footwork(e.kind) &&
+                    e.kind !== "riposte",
+                )
+              : undefined;
+          const size = stature(a.kind);
+          const pose = landing ? releasePose(landing, t, size, hz) : undefined;
+          if (pose) hit.thrown = true;
           ragdolls[a.i] = tumble(
-            a.champion?.height ?? (a.kind === 4 ? 3.58 : 1.85),
+            size,
             force,
             bearing,
             debris,
@@ -1697,6 +1723,8 @@ export function simulate(units: Fighter[], seed: number): Replay {
                 : 0,
             },
             release,
+            pose,
+            pose ? landingFloor(dents, t, a.x, a.z, a.angle, size) : undefined,
           );
         }
       }
