@@ -7,7 +7,8 @@ import { score } from "./motion.ts";
 // Rebuild from the event log on seek. A dead or evading target can't pick
 // up marks from a canceled attack. A repaired fighter retains torn fabric.
 export const wounds = 8,
-  width = wounds + 19;
+  // The last two texels store live-to-ragdoll rotation and translation.
+  width = wounds + 21;
 type Scar = {
   x: number;
   y: number;

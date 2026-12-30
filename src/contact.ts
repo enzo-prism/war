@@ -125,7 +125,18 @@ function constraint(
         e.kind === "rescue" || e.kind === "rebound"
           ? 1 - ease(0.27, 0.49, p)
           : 1;
-      grip = take * open * ease(0.01, 0.19, p) * (1 - ease(0, 0.12, letGo));
+      const connected =
+        p < 0.2 &&
+        first &&
+        sheet.out[i].some(
+          (q) =>
+            q.landed &&
+            !q.hit.technique &&
+            q.hit.to === partner &&
+            Math.abs(q.contact - e.start) < 0.034,
+        );
+      const closing = connected ? ease(0, 0.069, p) : ease(0.01, 0.19, p);
+      grip = take * open * closing * (1 - ease(0, 0.12, letGo));
       overhead = e.kind === "bridge" || e.kind === "slam";
       side = first ? e.hand : -e.hand;
     }
@@ -154,13 +165,18 @@ function constraint(
     if (e) {
       // Several exchanges start a new pose before the previous hit has
       // recovered. Choose by contact time, including a partner's counter.
+      // An ordinary blow can initiate a hold on its exact damage tick.
+      // Continue that reach until the other hand takes up the load.
       hit = undefined;
       for (const q of sheet.out[i]) {
         if (q.contact > t + 0.2) break;
         if (
-          q.hit.technique === "strike" &&
+          ((q.hit.technique === "strike" && q.contact >= e.start) ||
+            (!q.hit.technique &&
+              q.contact <= e.start &&
+              q.contact >= e.start - 0.14 &&
+              q.hit.to === (e.from === i ? e.to : e.from))) &&
           q.landed &&
-          q.contact >= e.start &&
           q.contact <= e.end &&
           Math.abs(q.contact - t) < Math.abs((hit?.contact ?? Infinity) - t)
         )
@@ -207,7 +223,7 @@ function constraint(
     } else strike = 0;
   }
   const b = bodies[partner],
-    weight = Math.max(strike, grip);
+    weight = 1 - (1 - strike) * (1 - grip);
   if (
     !b ||
     !weight ||
@@ -337,7 +353,7 @@ function target(c: Constraint) {
   const { a, b, grip, strike, region } = c;
   const hit = surface(b, reachableRegion(a.k, b.k, region), false);
   const hold = gripPoint(a, b);
-  const f = strike * grip;
+  const f = strike * (1 - 0.62 * grip);
   if (grip <= 0) return hit;
   // Don't drop the opposite wrist when a clinch converts to a short punch.
   return {
@@ -364,7 +380,12 @@ function place(c: Constraint, t: number) {
       ? Math.atan2(axis.bx - axis.ax, axis.bz - axis.az) +
         (e.from === a.i ? 0 : Math.PI)
       : Math.atan2(point.x - root.position.x, point.z - root.position.z);
-  const yaw = root.rotation.y + angle(facing - root.rotation.y) * w;
+  // A spinning strike turns in one direction through the contact.
+  // Shortest-angle steering would reverse the spin at the half turn.
+  const turnDelta = angle(facing - root.rotation.y);
+  const yaw =
+    root.rotation.y +
+    turnDelta * w * (1 - ease(2.23, Math.PI, Math.abs(turnDelta)));
   const u = new T.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
   const across = new T.Vector3(u.z, 0, -u.x);
   if (!hero(k)) {
@@ -420,9 +441,9 @@ function place(c: Constraint, t: number) {
   // Hinge about the belt. A large thrower squats before reaching down,
   // a small one plants at the hip or follows a high target into the air.
   const lean = limit(0.095 + low * 1.84 - high * 1.56, -0.78, 1.19);
-  const turn = two || grip > 0.5 ? 0 : side * 0.39;
+  const turn = two ? 0 : side * 0.39 * (1 - grip);
   const extension = 0.074 + 0.045 * c.strike;
-  const shoulderX = two || grip > 0.5 ? 0 : side * 0.152 * hero(k)!.build;
+  const shoulderX = two ? 0 : side * 0.152 * hero(k)!.build * (1 - grip);
   const shoulder = new T.Vector3(shoulderX, 0.255, extension * 0.5)
     .applyAxisAngle(Y, -turn)
     .applyAxisAngle(X, lean);
@@ -433,7 +454,7 @@ function place(c: Constraint, t: number) {
   const wrist = point
     .clone()
     .addScaledVector(u, -radius - (weapon ? extra : 0.03) * h);
-  const reach = (weapon ? 0.28 : grip > 0.5 ? 0.265 : 0.284) * h;
+  const reach = (weapon ? 0.28 : 0.284 - 0.019 * grip) * h;
   const rise = overhead ? 0.225 : 0.146;
   const minY = a.floor - (heavy ? 0.25 : 0.235) * h;
   const cap = glide
@@ -470,7 +491,25 @@ function place(c: Constraint, t: number) {
   for (const m of [100, 101, 103, 105]) d[m] *= 1 - w;
   root.updateMatrix();
 }
-function pin(c: Constraint, r: Replay, t: number) {
+const correction = new Float32Array(8);
+export function retarget(
+  bodies: BodyPose[],
+  sheet: Score,
+  t: number,
+  r: Replay,
+) {
+  for (const a of bodies) {
+    if (
+      a.dead ||
+      !hero(a.k) ||
+      Math.max(Math.abs(a.data[55]), Math.abs(a.data[63])) < 0.23
+    )
+      continue;
+    const c = constraint(a, bodies, sheet, t);
+    if (c && !c.blade && c.weight > 0.58 && !c.b.dead) pin(c, r, t, true);
+  }
+}
+function pin(c: Constraint, r: Replay, t: number, refine = false) {
   const { a, b, weight: w, grip, side, blade, two, strike } = c;
   const { data: d, k, root } = a,
     h = stature(k),
@@ -537,9 +576,35 @@ function pin(c: Constraint, r: Replay, t: number) {
         Math.max(0.13, goal.length() - (k === 37 && !grip ? 0.24 : 0.064)),
       );
     }
-    const slot = hand === side ? 52 : 60;
-    chain(d, slot, goal, 0.32, 0.357, 0.81 * hand, -0.84, -0.42, hand * weight);
+    const slot = refine ? (hand < 0 ? 52 : 60) : hand === side ? 52 : 60;
+    if (refine) {
+      // Retarget at peak load after trajectory filtering. Keep the
+      // filtered elbow on approach and when the wrist opens.
+      const lock =
+        ease(0.58, 0.995, weight) * ease(0.25, 0.83, Math.abs(d[slot + 3]));
+      if (!lock) continue;
+      chain(correction, 0, goal, 0.32, 0.357, 0.81 * hand, -0.84, -0.42, hand);
+      for (const n of [0, 4]) {
+        const v = new T.Vector3().fromArray(d, slot + n);
+        v.lerp(new T.Vector3().fromArray(correction, n), lock)
+          .setLength(n ? 0.357 : 0.32)
+          .toArray(d, slot + n);
+      }
+      d[slot + 3] += lock * (hand - d[slot + 3]);
+    } else
+      chain(
+        d,
+        slot,
+        goal,
+        0.32,
+        0.357,
+        0.81 * hand,
+        -0.84,
+        -0.42,
+        hand * weight,
+      );
   }
+  if (refine) return;
   // Do not let the previous move's elbow become the new off-hand.
   if (!grip && !two) d[63] *= 1 - w;
   const support = (1 - ease(0.04, 0.26, (root.position.y - a.floor) / h)) * w;

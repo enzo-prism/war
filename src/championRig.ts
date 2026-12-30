@@ -405,7 +405,7 @@ export function championRig(
       if(blend>0.&&!innerArm){
         vec4 elbow=texelFetch(incidents,ivec2(13,row),0);
         int slot=14;
-        if(hand*elbow.w<=0.&&expression.w>0.){
+        if(hand*elbow.w<=0.){
           elbow=texelFetch(incidents,ivec2(15,row),0);slot=16;
         }
         float influence=hand*elbow.w;
@@ -511,7 +511,10 @@ export function championRig(
         if(part==10||part==11)fallen.y=mix(fallen.y,.014,smoothstep(.05,.59,age));
         fallen*=2.;
       }
-      p=mix(p,fallen,pace.w<0.?1.:smoothstep(0.,.13,age));
+      vec4 rotation=texelFetch(incidents,ivec2(27,row),0);
+      vec3 translation=texelFetch(incidents,ivec2(28,row),0).xyz;
+      p+=2.*cross(rotation.xyz,cross(rotation.xyz,p)+rotation.w*p)+2.*loc*translation;
+      p=mix(p,fallen,smoothstep(0.,.13,age));
     }
     if(alt>0.){
       float fold=smoothstep(.08,.85,alt);

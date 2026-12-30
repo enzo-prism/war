@@ -5,7 +5,7 @@ import { hero } from "./cast";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { score, type Strike } from "./motion";
-import { armyMeshes, stance } from "./actors";
+import { armyMeshes } from "./actors";
 import { landscape } from "./terrain";
 import { direct } from "./director";
 import { film } from "./film";
@@ -222,6 +222,8 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     const read = (j: number) =>
       f && next ? f[j] + (next[j] - f[j]) * (current * hz - index) : 0;
     const spec = hero(u.kind);
+    if (rendered && spec && current < rendered.deaths[i])
+      return actors.track(i, current, rendered);
     return new T.Vector3(
       f ? read(i * stride) : u.x,
       read(i * stride + 9) +
@@ -297,12 +299,11 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
       );
     controls.update();
   }
-  const figure = new T.Object3D();
+
   function portrait(i: number) {
     const spec = hero(units[i].kind);
     if (!spec || !rendered) return coordinates(i);
-    stance(figure, units[i], i, current, rendered, score(rendered, units));
-    return new T.Vector3(0, spec.height * 0.842, 0).applyMatrix4(figure.matrix);
+    return actors.track(i, current, rendered, true);
   }
   // Set an initial three-quarter angle, then let the player orbit freely.
   function moveCenter(i: number) {
@@ -462,7 +463,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
       scene.fog.far = 128 + limit;
     }
     const totals = actors.pose(time, replay, camera);
-    updateFx(time, replay, units, biome);
+    updateFx(time, replay, units, biome, actors.weapon);
     slipstream(time, replay, units);
     lens.shock(
       time,

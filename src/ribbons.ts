@@ -1,7 +1,7 @@
 import * as T from "three";
 import type { Replay, Fighter } from "./battle";
-import { stance } from "./actors";
-import { ease, type Score, type Strike } from "./motion";
+import type { player } from "./continuity";
+import { ease, type Strike } from "./motion";
 
 // Reconstruct the moving blade from the same IK grip and body transforms
 // as the model. No particle history or temporal smearing when reversing.
@@ -43,7 +43,7 @@ export function ribbons(scene: T.Scene) {
       g.setDrawRange(0, 0);
     },
     sweep(
-      sheet: Score,
+      sample: ReturnType<typeof player>["weapon"],
       a: Strike,
       t: number,
       units: Fighter[],
@@ -66,7 +66,7 @@ export function ribbons(scene: T.Scene) {
       for (let j = 0; j < 12; j++) {
         const f = j / 11,
           tt = Math.max(a.start, t - (1 - f) * 0.123);
-        const { grip } = stance(root, u, i, tt, replay, sheet);
+        const grip = sample(root, i, tt, replay);
         weapon.position.set(grip.x, grip.y, grip.z);
         weapon.rotation.set(grip.pitch, grip.yaw, grip.roll, "YXZ");
         weapon.updateMatrix();

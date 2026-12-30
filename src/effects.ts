@@ -7,6 +7,7 @@ import { profiles } from "./affinity";
 import { hero } from "./cast";
 import { score, clamp, ease, melee, type Strike } from "./motion";
 import { ribbons } from "./ribbons";
+import type { player } from "./continuity";
 const fract = (v: number) => v - Math.floor(v);
 import * as T from "three";
 import { type Replay, type Fighter, hz, stride, types } from "./battle.ts";
@@ -1723,6 +1724,7 @@ export function effects(scene: T.Scene, camera: T.Camera) {
     replay: Replay | undefined,
     units: Fighter[],
     biome: number,
+    sampleWeapon: ReturnType<typeof player>["weapon"],
   ) {
     currentReplay = replay;
     currentTime = t;
@@ -2121,7 +2123,7 @@ export function effects(scene: T.Scene, camera: T.Camera) {
           }
         }
       }
-      if (primary) blades.sweep(sheet, a, t, units, replay);
+      if (primary) blades.sweep(sampleWeapon, a, t, units, replay);
       if (h.revived && age >= 0 && age < 1.08) {
         for (let j = 0; j < 3; j++)
           halo(

@@ -228,6 +228,26 @@ export function rig(
     v.z+=.031*ribs*balance.w;
     tint=.69*arm*(1.-smoothstep(.053,.079,abs(v.y-.697)));
   }
+  // The classic infantry meshes share the world-space foot targets.
+  // Keep the sculpted seam at the pelvis and the boot sole on the floor.
+  if((kind==0||kind==1||kind==2||kind==6||kind==7||kind==12||kind==13||kind==14||kind==15)&&restPose.y<.48){
+    float signX=restPose.x<mid?-1.:1.;
+    int leg=signX<0.?18:20;
+    vec4 thigh=texelFetch(incidents,ivec2(leg,gl_InstanceID),0);
+    if(thigh.w>0.){
+      vec3 calf=texelFetch(incidents,ivec2(leg+1,gl_InstanceID),0).xyz;
+      vec3 socket=vec3(mid+signX*.0545,.4715,0.);
+      vec3 local=restPose-socket;
+      vec3 down=vec3(0.,-1.,0.);
+      vec3 knee=socket+.5*thigh.xyz;
+      vec3 upper=socket+alignBone(local,down,thigh.xyz);
+      vec3 shin=knee+alignBone(local-down*.214,down,calf);
+      vec3 foot=knee+.5*calf+local-down*.4335;
+      shin=mix(foot,shin,smoothstep(.06,.14,restPose.y));
+      vec3 planted=mix(shin,upper,smoothstep(.215,.294,restPose.y));
+      v=mix(v,planted,thigh.w*(1.-smoothstep(.32,.464,restPose.y))*smoothstep(.002,.038,abs(restPose.x-mid)));
+    }
+  }
   // Keep equipment extending beyond a hand in its grip's local frame.
   if(kind==4){
     vec3 rest=position/${h};
@@ -271,7 +291,10 @@ export function rig(
       fallen=middle+offset;
     }
     fallen.y=max(.009,fallen.y);
-    v=mix(v,fallen,pace.w<0.?1.:smoothstep(0.,.13,age));
+    vec4 rotation=texelFetch(incidents,ivec2(27,gl_InstanceID),0);
+    vec3 translation=texelFetch(incidents,ivec2(28,gl_InstanceID),0).xyz;
+    v+=2.*cross(rotation.xyz,cross(rotation.xyz,v)+rotation.w*v)+translation;
+    v=mix(v,fallen,smoothstep(0.,.13,age));
   }else if(age>0.&&boneId>0.&&(kind==5||kind==11||kind==10)){
     bool machine=kind==5||kind==11;
     float a=seed*23.71+boneId*1.69;
