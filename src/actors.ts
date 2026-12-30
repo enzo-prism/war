@@ -632,6 +632,9 @@ export function stance(
     base.rotation.z += local.roll * stiff;
     base.rotation.y += local.yaw;
     if (!victim) {
+      // The pounce already has a leap in its attack cycle. Let the front
+      // paws drop through the chest as the jaws close.
+      if (k === 9) base.position.y -= jump * w * 0.65;
       // Circle to the blind side, strike from behind and clear the lane.
       if (info.path === "behind" && frame && next) {
         const j = a.hit.to * stride;
@@ -673,7 +676,7 @@ export function stance(
         const reach =
           types[k].r +
           a.targetRadius +
-          (slash ? 0.52 : k === 1 || k === 15 ? 0.83 : 0.28);
+          (slash ? 0.52 : k === 1 || k === 15 ? 0.83 : k === 9 ? -0.19 : 0.28);
         const len = Math.hypot(dx, dz);
         if (len > 0.04) {
           const pull =

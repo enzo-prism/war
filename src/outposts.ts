@@ -99,13 +99,17 @@ export function scatter(scene: T.Scene, units: Fighter[], biome: number) {
         (x - eye.x) * ray.x +
         (z - eye.z) * ray.z +
         (y + h * 0.5 - eye.y) * ray.y;
+      // A canopy can envelop the lens even when its trunk is behind the
+      // camera. Also test the near end of the sightline during an orbit.
       const block =
         tree &&
-        v > 0 &&
-        v < eye.distanceTo(aim) - 0.42 &&
-        Math.hypot(eye.x + ray.x * v - x, eye.z + ray.z * v - z) <
-          h * 0.23 + 0.4 &&
-        eye.y + ray.y * v < h + 1;
+        ((eye.y < y + h + 0.6 &&
+          Math.hypot(x - eye.x, z - eye.z) < h * 0.36 + 0.52) ||
+          (v > 0 &&
+            v < eye.distanceTo(aim) - 0.42 &&
+            Math.hypot(eye.x + ray.x * v - x, eye.z + ray.z * v - z) <
+              h * 0.26 + 0.4 &&
+            eye.y + ray.y * v < y + h + 1));
       obj.position.set(x, y - (tree ? 0.045 : rock ? 0.13 : 0), z);
       obj.rotation.set(0, p.angle, 0);
       obj.scale.setScalar(h);
