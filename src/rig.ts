@@ -136,7 +136,7 @@ export function rig(
     }else if(kind==15||kind==1){
      bend=-.12;v.z+=arm*swing*.165;
     }else{
-     bend-=side<0.?(.44+swing*(kind==4?.84:1.2)):.12;
+     bend=kind==4?0.:bend-(side<0.?(.44+swing*1.2):.12);
     }
     v.yz=vec2(.774,.01)+turn(arm*bend)*(v.yz-vec2(.774,.01));
     v.xz=turn(smoothstep(.38,.72,v.y)*(.076*stride+swing*(kind==13?1.1:.185)))*v.xz;
@@ -146,11 +146,15 @@ export function rig(
   // Keep equipment extending beyond a hand in its grip's local frame.
   if(kind==4){
     vec3 rest=position/${h};
-    float grip=max(1.-smoothstep(-.184,-.119,rest.x),
-                   (1.-smoothstep(-.152,-.093,rest.z))*(1.-smoothstep(-.083,-.039,rest.x)));
-    vec3 club=rest;
-    club.yz=vec2(.718,0.)+turn(-.33+1.17*swing-.125*stride)*(rest.yz-vec2(.718,0.));
-    v=mix(v,club,grip);
+    // The sculpted club shares a shoulder with the torso. Rotate both as
+    // one piece, blending only through the waist, away from the handle.
+    float grip=1.-smoothstep(-.235,-.157,rest.x);
+    float torso=max(grip,smoothstep(.41,.66,rest.y));
+    vec3 upper=rest;
+    upper.yz=vec2(.635,.02)+turn(-.13+.59*swing)*(rest.yz-vec2(.635,.02));
+    upper.xz=turn(.15*stride+.51*swing)*upper.xz;
+    upper.y+=.005*idle;
+    v=mix(v,upper,torso);
   }else if(kind==15){
     vec3 spear=position/${h};
     float grip=1.-smoothstep(-.183,-.122,spear.x);

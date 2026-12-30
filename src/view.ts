@@ -155,7 +155,9 @@ export function battlefield(canvas: HTMLCanvasElement) {
     controls.target.copy(coordinates(i));
     camera.position
       .copy(controls.target)
-      .add(new T.Vector3((u.side ? 1 : -1) * 2, 1.04 + r * 0.7, 3.15 + r * 2));
+      .add(
+        new T.Vector3((u.side ? 1 : -1) * 2, 1.28 + r * 0.7, 4.37 + r * 2.68),
+      );
     controls.update();
   }
   canvas.addEventListener("dblclick", (event) => {
