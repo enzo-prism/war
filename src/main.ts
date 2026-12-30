@@ -1,0 +1,499 @@
+import "@fontsource/anton/latin-400.css";
+import "@fontsource/barlow/latin-600.css";
+import "@fontsource/barlow/latin-700.css";
+import "@fontsource/barlow-condensed/latin-700.css";
+import "@fontsource/barlow-condensed/latin-800.css";
+import "./style.css";
+import {
+  createIcons,
+  Plus,
+  Minus,
+  ChevronDown,
+  Volume2,
+  VolumeX,
+  Expand,
+  Shrink,
+  CircleHelp,
+  Trash2,
+  Dices,
+  Swords,
+  Mouse,
+  Move,
+  Scan,
+  RotateCcw,
+  X,
+  Users,
+  Pause,
+  Play,
+  SkipBack,
+  ArrowLeft,
+  Check,
+  Maximize,
+  Minimize,
+  Settings2,
+  Crosshair,
+} from "lucide";
+import { battlefield } from "./view";
+import {
+  type Armies,
+  type Replay,
+  formation,
+  types,
+  sum,
+  cap,
+} from "./battle.ts";
+import { maps } from "./terrain";
+import { sfx, toggle, unlock, soundOn } from "./audio";
+const icons = {
+  Plus,
+  Minus,
+  ChevronDown,
+  Volume2,
+  VolumeX,
+  Expand,
+  Shrink,
+  CircleHelp,
+  Trash2,
+  Dices,
+  Swords,
+  Mouse,
+  Move,
+  Scan,
+  RotateCcw,
+  X,
+  Users,
+  Pause,
+  Play,
+  SkipBack,
+  ArrowLeft,
+  Check,
+  Maximize,
+  Minimize,
+  Settings2,
+  Crosshair,
+};
+function refresh() {
+  createIcons({ icons });
+}
+const $ = <E extends HTMLElement = HTMLElement>(s: string) =>
+  document.querySelector<E>(s)!;
+const modal = $<HTMLDialogElement>("#modal");
+const names = ["Blue", "Red"];
+const icon = (key: string) => '<i data-lucide="' + key + '"></i>';
+const btn = (cmd: string, key: string, label: string) =>
+  `<button class="icon" data-cmd="${cmd}" title="${label}" aria-label="${label}">${icon(key)}</button>`;
+const shield = (s: number) =>
+  `<svg class="shield" viewBox="0 0 32 38"><path d="M2 6 16 1l14 5v11q0 12-14 20Q2 29 2 17Z" fill="${s ? "#ef4245" : "#327dff"}" stroke="${s ? "#ff8984" : "#8abaff"}" stroke-width="1.6"/><path d="M16 3l12 4v10q0 10-12 17" fill="#0002"/><path d="m8 11 8 5 8-5v4l-8 5-8-5zm0 7 8 5 8-5v4l-8 5-8-5z" fill="white"/></svg>`;
+const defaults = [
+  [0, 2, 3, 4],
+  [15, 2, 8, 10],
+];
+let order = defaults.map((row) => [...row]);
+const armies: Armies = [0, 1].map((s) =>
+  types.map((_, k) => [12, 6, 3, 1][order[s].indexOf(k)] || 0),
+) as Armies;
+let map = 0,
+  side = 0,
+  units = formation(armies),
+  replay: Replay | undefined,
+  time = 0,
+  playing = false,
+  speed = 1,
+  busy = false,
+  idle = 0,
+  previous = performance.now(),
+  mobileTeam = -1;
+const view = battlefield($<HTMLCanvasElement>("#field"));
+view.arrange(units);
+function panel(s: number) {
+  return `<section id="army${s}" class="army team${s} ${mobileTeam === s ? "open" : ""}">
+ <div class="team-head">${shield(s)}<h2>${names[s]} Army</h2><span class="total">${icon("users")}<b id="count${s}">${sum(armies[s])}</b></span><span class="small">${btn("close-team", "x", "Close army")}</span></div>
+ <div class="rows">${
+   order[s]
+     .map(
+       (k) => `<div class="unit" title="${types[k].role}">
+ <img src="/u${k}-${s}.webp" alt=""><span>${types[k].name}</span>
+ <div class="stepper">${btn("minus " + s + " " + k, armies[s][k] ? "minus" : "x", "Decrease " + names[s] + " " + types[k].name)}
+ <input aria-label="${names[s]} ${types[k].name} quantity" type="number" min="0" max="100" inputmode="numeric" data-side="${s}" data-kind="${k}" value="${armies[s][k]}">
+ ${btn("plus " + s + " " + k, "plus", "Increase " + names[s] + " " + types[k].name)}</div></div>`,
+     )
+     .join("") || "<p>Choose a unit or roll the dice.</p>"
+ }</div>
+ <div class="panel-foot"><button class="add" data-cmd="add ${s}">${icon("plus")} Add unit</button>${btn("random " + s, "dices", "Randomize " + names[s] + " army")}${btn("clear " + s, "trash-2", "Clear " + names[s] + " army")}</div>
+ </section>`;
+}
+function setup() {
+  return `<button id="map" data-cmd="maps"><img src="/map${map}.webp" alt="">${maps[map]}${icon("chevron-down")}</button>
+ <div id="panels">${panel(0)}${panel(1)}</div>
+ <div class="bottom">
+ <div id="launch">${[0, 1].map((s) => `<button class="small team${s}" data-cmd="team ${s}" aria-label="Edit ${names[s]} army">${shield(s)}<b id="mobile${s}">${sum(armies[s])}</b></button>`).join("")}
+ <button id="start" class="gold" data-cmd="start">${icon("swords")}Start War</button></div>
+ <div id="tips"><span>${icon("mouse")}Drag to orbit</span><span>${icon("move")}Right drag to pan</span><span>${icon("scan")}Scroll to zoom</span></div>
+ </div>`;
+}
+const clock = (v: number) =>
+  Math.floor(v / 60) + ":" + String(Math.floor(v % 60)).padStart(2, "0");
+function playback() {
+  return `<div id="score">${shield(0)}<b id="left"></b><span>VS</span><b id="right"></b>${shield(1)}</div>
+ <div id="outcome" hidden><h2></h2><div></div><button data-cmd="again">${icon("rotate-ccw")}Replay</button><button class="gold" data-cmd="edit">New war</button></div>
+ <div id="player"><button id="edit" data-cmd="edit">${icon("arrow-left")}Setup</button>${btn("focus", "crosshair", "Follow a fighter (F)")}${btn("again", "skip-back", "Restart replay")}${btn("play", playing ? "pause" : "play", "Play or pause")}<time id="now"></time><input aria-label="Battle timeline" type="range" min="0" max="${replay!.duration}" step=".001" value="0"><time>${clock(replay!.duration)}</time><select title="Playback speed" aria-label="Playback speed">${[0.1, 0.25, 0.5, 1, 1.5, 2, 4, 8].map((v) => `<option value="${v}" ${v === speed ? "selected" : ""}>${v}×</option>`).join("")}</select></div>`;
+}
+function paint() {
+  $("#ui").innerHTML =
+    `<div class="logo">WAR</div><div id="tools">${btn("home", "rotate-ccw", "Reset camera (R)")}${btn("sound", soundOn() ? "volume-2" : "volume-x", "Toggle sound")}${btn("help", "circle-help", "How to play")}${document.fullscreenEnabled ? btn("full", document.fullscreenElement ? "minimize" : "maximize", "Toggle fullscreen") : ""}</div>` +
+    (replay ? playback() : setup());
+  refresh();
+  if (!replay) validate();
+}
+function validate() {
+  const b = $<HTMLButtonElement>("#start");
+  b.disabled = busy || !armies.every((a) => sum(a) > 0);
+  b.title = b.disabled ? "Add units to both armies" : "Start War";
+  if (busy) {
+    b.innerText = "Preparing…";
+    document
+      .querySelectorAll<HTMLInputElement>(".stepper input")
+      .forEach((el) => (el.disabled = true));
+  }
+}
+function update(s: number, replace = true) {
+  if (replace) {
+    const offset = $("#army" + s + " .rows").scrollTop;
+    $("#army" + s).outerHTML = panel(s);
+    $("#army" + s + " .rows").scrollTop = offset;
+    refresh();
+  }
+  $("#count" + s).innerText = $("#mobile" + s).innerText = String(
+    sum(armies[s]),
+  );
+  units = formation(armies);
+  view.arrange(units);
+  validate();
+}
+function show(title: string, html: string) {
+  modal.innerHTML = `<header><h2>${title}</h2>${btn("close", "x", "Close")}</header>${html}`;
+  refresh();
+  modal.showModal();
+  modal.scrollTop = 0;
+}
+function library() {
+  const selected = order[side];
+  show(
+    names[side] + " Army",
+    `<p>Select units to add or remove. Each side can field up to 100 troops.</p><div class="library team${side}">${types
+      .map(
+        (
+          u,
+          k,
+        ) => `<button data-cmd="pick ${k}" aria-pressed="${selected.includes(k)}">
+ <img src="/u${k}-${side}.webp" alt=""><strong>${u.name}</strong><small>${u.hp} HP · ${u.power} damage</small><span>${u.role}</span>${selected.includes(k) ? icon("check") : ""}</button>`,
+      )
+      .join(
+        "",
+      )}</div><footer><span id="capacity">${sum(armies[side])} / ${cap} units</span><button class="gold" data-cmd="close">Done</button></footer>`,
+  );
+}
+function play(v: boolean) {
+  playing = v;
+  if (time >= replay!.duration && playing) time = 0;
+  $("[data-cmd=play]").innerHTML = icon(v ? "pause" : "play");
+  refresh();
+}
+function start() {
+  if (!armies.every((a) => sum(a)) || busy) return;
+  busy = true;
+  validate();
+  sfx(-1);
+  const worker = new Worker(new URL("./worker.ts", import.meta.url), {
+    type: "module",
+  });
+  worker.onmessage = async (e) => {
+    worker.terminate();
+    try {
+      await view.ready();
+    } catch {
+      busy = false;
+      paint();
+      show(
+        "Could not load models",
+        "<p>Reload the page to retry downloading the battlefield assets.</p>",
+      );
+      return;
+    }
+    replay = e.data;
+    playing = true;
+    time = 0;
+    speed = 1;
+    busy = false;
+    mobileTeam = -1;
+    paint();
+  };
+  worker.onerror = () => {
+    worker.terminate();
+    busy = false;
+    paint();
+    show("Battle interrupted", "<p>Please start the battle again.</p>");
+  };
+  worker.postMessage({ units, seed: Math.random() * 4294967296 });
+}
+document.addEventListener("click", (e) => {
+  const target = e.target as HTMLElement;
+  if (target === modal && e.clientX === 0) return;
+  if (target === modal) {
+    const box = modal.getBoundingClientRect();
+    if (
+      e.clientX < box.left ||
+      e.clientX > box.right ||
+      e.clientY < box.top ||
+      e.clientY > box.bottom
+    )
+      modal.close();
+  }
+  const action = target.closest<HTMLElement>("[data-cmd]")?.dataset.cmd;
+  if (!action || busy) return;
+  const [cmd, a, b] = action.split(" "),
+    s = Number(a),
+    k = Number(b);
+  unlock();
+  if (cmd !== "sound") sfx(-2);
+  switch (cmd) {
+    case "focus":
+      view.focus();
+      break;
+    case "home":
+      view.home();
+      break;
+    case "sound":
+      toggle();
+      $("[data-cmd=sound]").innerHTML = icon(
+        soundOn() ? "volume-2" : "volume-x",
+      );
+      refresh();
+      break;
+    case "full":
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void document.documentElement.requestFullscreen();
+      break;
+    case "help":
+      if (replay) play(false);
+      show(
+        "How to play",
+        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix 17 types, or roll the dice for a surprise army. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Drag to orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Setup takes you back to your armies.</p><p>Contains stylized blood and dismemberment.</p></div>`,
+      );
+      break;
+    case "close":
+      modal.close();
+      break;
+    case "team":
+      mobileTeam = s;
+      paint();
+      break;
+    case "close-team":
+      mobileTeam = -1;
+      paint();
+      break;
+    case "maps":
+      show(
+        "Battlefield",
+        '<div class="maplist">' +
+          maps
+            .map(
+              (m, i) =>
+                `<button data-cmd="map ${i}" aria-pressed="${map === i}"><img src="/map${i}.webp" alt="">${m}</button>`,
+            )
+            .join("") +
+          "</div>",
+      );
+      break;
+    case "map":
+      map = s;
+      view.map(s);
+      paint();
+      modal.close();
+      break;
+    case "minus":
+      if (armies[s][k] === 0) order[s] = order[s].filter((n) => n !== k);
+      else armies[s][k]--;
+      update(s);
+      break;
+    case "plus":
+      if (sum(armies[s]) < cap) armies[s][k]++;
+      else notice();
+      update(s);
+      break;
+    case "clear":
+      armies[s].fill(0);
+      order[s] = [];
+      update(s);
+      break;
+    case "random":
+      armies[s].fill(0);
+      order[s] = [];
+      while (order[s].length < 4) {
+        const n = Math.floor(Math.random() * types.length);
+        if (!order[s].includes(n)) {
+          order[s].push(n);
+          armies[s][n] =
+            1 + Math.floor(Math.random() * Math.min(16, 1050 / types[n].hp));
+        }
+      }
+      update(s);
+      break;
+    case "add":
+      side = s;
+      library();
+      break;
+    case "pick": {
+      if (order[side].includes(s)) {
+        order[side] = order[side].filter((n) => n !== s);
+        armies[side][s] = 0;
+      } else if (sum(armies[side]) < cap) {
+        order[side].push(s);
+        armies[side][s] = 1;
+      } else {
+        $("#capacity").innerText = "Army full · remove units first";
+        break;
+      }
+      update(side);
+      const scroll = modal.scrollTop;
+      library();
+      modal.scrollTop = scroll;
+      $("#army" + side + " .rows").scrollTop = 9999;
+      break;
+    }
+    case "start":
+      start();
+      break;
+    case "edit":
+      replay = undefined;
+      playing = false;
+      time = 0;
+      view.home();
+      paint();
+      break;
+    case "again":
+      time = 0;
+      $("#outcome").hidden = true;
+      play(true);
+      break;
+    case "play":
+      play(!playing);
+      break;
+  }
+});
+function notice() {
+  if ($("#toast")) return;
+  const t = document.createElement("div");
+  t.id = "toast";
+  t.textContent = "100 units per army";
+  document.body.append(t);
+  setTimeout(() => t.remove(), 1750);
+}
+document.addEventListener("input", (e) => {
+  const el = e.target as HTMLInputElement;
+  if (el.type === "range") {
+    play(false);
+    time =
+      replay!.duration - Number(el.value) < 0.002
+        ? replay!.duration
+        : Number(el.value);
+    return;
+  }
+  if (el.type === "select-one") {
+    speed = +el.value;
+    return;
+  }
+  if (el.type !== "number" || busy) return;
+  const s = Number(el.dataset.side),
+    k = Number(el.dataset.kind),
+    a = armies[s];
+  const n = Math.max(
+    0,
+    Math.min(cap - sum(a) + a[k], Math.floor(Number(el.value) || 0)),
+  );
+  if (n < +el.value) notice();
+  if (el.value !== "") el.value = String(n);
+  a[k] = n;
+  update(s, false);
+  const minus = el.previousElementSibling!;
+  minus.innerHTML = icon(n ? "minus" : "x");
+  refresh();
+});
+document.addEventListener("focusout", (e) => {
+  const el = e.target as HTMLInputElement;
+  if (el.type === "number" && !el.value) el.value = "0";
+});
+document.addEventListener("fullscreenchange", () => {
+  $("[data-cmd=full]").innerHTML = icon(
+    document.fullscreenElement ? "minimize" : "maximize",
+  );
+  refresh();
+});
+window.addEventListener("keydown", (e) => {
+  if (
+    modal.open ||
+    e.target instanceof HTMLSelectElement ||
+    (e.target instanceof HTMLInputElement && e.target.type !== "range")
+  )
+    return;
+  if (e.key.toLowerCase() === "f") view.focus();
+  if (e.key.toLowerCase() === "r") view.home();
+  if (!replay) return;
+  if (e.code === "Space") {
+    e.preventDefault();
+    play(!playing);
+  }
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    e.preventDefault();
+    play(false);
+    time = Math.min(
+      replay.duration,
+      Math.max(0, time + (e.key === "ArrowLeft" ? -1 : 1)),
+    );
+  }
+});
+function tick(now: number) {
+  const delta = Math.min(0.18, (now - previous) / 1000);
+  previous = now;
+  idle += delta;
+  if (replay && playing) {
+    const before = time;
+    time = Math.min(replay.duration, time + delta * speed);
+    const impact = replay.hits.find((h) => h.time > before && h.time <= time);
+    if (impact) sfx(units[impact.from].kind);
+    if (time === replay.duration) play(false);
+  }
+  const total = view.render(replay ? time : idle, replay, delta);
+  if (replay) {
+    $("#left").textContent = String(total[0]);
+    $("#right").textContent = String(total[1]);
+    $("#now").textContent = clock(time);
+    const slider = $<HTMLInputElement>("[type=range]");
+    slider.value = String(time);
+    slider.style.setProperty("--fill", (time / replay.duration) * 100 + "%");
+    const end = $("#outcome");
+    end.hidden = time < replay.duration;
+    if (!end.hidden) {
+      $("#outcome h2").textContent =
+        (total[0] && total[1]) || !sum(total)
+          ? "Draw"
+          : (total[0] ? "Blue" : "Red") + " wins";
+      const best = replay.kills.indexOf(Math.max(...replay.kills)),
+        ace = units[best];
+      $("#outcome div").innerHTML =
+        sum(total) +
+        " surviving · " +
+        (units.length - sum(total)) +
+        " fallen<br><strong>" +
+        names[ace.side] +
+        " " +
+        types[ace.kind].name +
+        " · " +
+        replay.kills[best] +
+        " kills</strong>";
+    }
+  }
+  requestAnimationFrame(tick);
+}
+paint();
+requestAnimationFrame(tick);

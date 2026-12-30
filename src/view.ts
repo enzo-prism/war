@@ -1,0 +1,286 @@
+import * as T from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { armyMeshes } from "./actors";
+import { landscape } from "./terrain";
+import { effects } from "./effects";
+import { type Fighter, type Replay, hz, stride, types } from "./battle.ts";
+import { Sculpt, colors } from "./models";
+export function lights(scene: T.Scene) {
+  const sun = new T.DirectionalLight("#ffe0b5", 3.15);
+  sun.position.set(-27, 16, -8);
+  scene.add(new T.HemisphereLight("#dbedff", "#ffd5b5", 1.11), sun);
+  return sun;
+}
+function standard(side: number) {
+  const root = new T.Group(),
+    sign = side ? 1 : -1;
+  const pole = new Sculpt()
+    .tube("#5d3723", 0, 2.8, 0, 0.048, 0.069, 5.62)
+    .tube("#ffbc39", 0, 5.84, 0, 0, 0.152, 0.593);
+  for (const y of [3.81, 5.48])
+    pole.tube("#f5af3e", 0, y, 0, 0.092, 0.103, 0.131);
+  const shaft = new T.Mesh(
+    pole.build(),
+    new T.MeshLambertMaterial({ vertexColors: true }),
+  );
+  shaft.castShadow = true;
+  const g = new T.PlaneGeometry(2.58, 1.65, 18, 4);
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 160;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = colors[side];
+  ctx.fillRect(0, 0, 256, 160);
+  ctx.fillStyle = "#fff3da";
+  ctx.beginPath();
+  for (const i of [-1, 1]) {
+    ctx.moveTo(128, 103 + i * 17);
+    ctx.lineTo(80, 65 + i * 17);
+    ctx.lineTo(80, 46 + i * 17);
+    ctx.lineTo(128, 77 + i * 17);
+    ctx.lineTo(176, 46 + i * 17);
+    ctx.lineTo(176, 65 + i * 17);
+    ctx.closePath();
+  }
+  ctx.fill();
+  const map = new T.CanvasTexture(c);
+  map.colorSpace = T.SRGBColorSpace;
+  const flag = new T.Mesh(
+    g,
+    new T.MeshLambertMaterial({ map, side: T.DoubleSide }),
+  );
+  flag.castShadow = true;
+  root.add(shaft, flag);
+  const p = g.attributes.position;
+  return {
+    root,
+    wave(t: number) {
+      for (let i = 0; i < p.count; i++) {
+        const u = (i % 19) / 18,
+          v = Math.floor(i / 19) / 4;
+        p.setXYZ(
+          i,
+          sign * (u * 2.73 - 0.46 * Math.sin(Math.PI * v) * u ** 9),
+          5.47 - v * 1.65 + Math.sin(7 * u + t * 3) * 0.083 * u,
+          0.194 * Math.sin(u * 8 - t * 3 + side) * Math.min(1, u * 6),
+        );
+      }
+      p.needsUpdate = true;
+      g.computeVertexNormals();
+    },
+  };
+}
+export function battlefield(canvas: HTMLCanvasElement) {
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(40, 1, 0.12, 490);
+  const renderer = new T.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: true,
+    powerPreference: "high-performance",
+  });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  const sun = lights(scene);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, {
+    top: 23,
+    left: -23,
+    right: 23,
+    bottom: -23,
+    near: 0.1,
+    far: 88,
+  });
+  sun.shadow.normalBias = 0.028;
+  sun.shadow.bias = -0.00034;
+  const controls = new OrbitControls(camera, canvas);
+  controls.maxPolarAngle = Math.PI * 0.488;
+  controls.minDistance = 2;
+  controls.maxDistance = 430;
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.114;
+  controls.screenSpacePanning = false;
+  controls.target.set(0, 1.65, 0);
+  let units: Fighter[] = [],
+    actors = armyMeshes(units, scene),
+    terrain = landscape(0, scene);
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.11;
+  const flags = [standard(0), standard(1)];
+  flags.forEach((f) => scene.add(f.root));
+  const updateFx = effects(scene);
+  const keys = new Set<string>(),
+    dir = new T.Vector3();
+  window.addEventListener("keydown", (e) => {
+    if (!(e.target instanceof HTMLInputElement)) keys.add(e.key.toLowerCase());
+  });
+  window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+  window.addEventListener("blur", () => keys.clear());
+  let follow = -1,
+    rendered: Replay | undefined,
+    current = 0;
+  function coordinates(i: number) {
+    const u = units[i],
+      index = Math.floor(current * hz),
+      f = rendered?.frames[index],
+      next = rendered?.frames[index + 1] || f;
+    const read = (j: number) =>
+      f && next ? f[j] + (next[j] - f[j]) * (current * hz - index) : 0;
+    return new T.Vector3(
+      f ? read(i * stride) : u.x,
+      u.kind === 10 ? 5 : u.kind === 4 || u.kind === 5 ? 1.95 : 1.13,
+      f ? read(i * stride + 1) : u.z,
+    );
+  }
+  function focus(i = -1) {
+    const living = units
+      .map((_, i) => i)
+      .filter((i) => current < (rendered?.deaths[i] ?? Infinity));
+    if (i < 0) {
+      const shuffled = living.filter((j) => j !== follow);
+      i =
+        shuffled[Math.floor(Math.random() * shuffled.length)] ??
+        living[0] ??
+        -1;
+    }
+    if (i < 0) return;
+    follow = i;
+    const u = units[i],
+      r = types[u.kind].r;
+    controls.target.copy(coordinates(i));
+    camera.position
+      .copy(controls.target)
+      .add(new T.Vector3((u.side ? 1 : -1) * 2, 1.04 + r * 0.7, 3.15 + r * 2));
+    controls.update();
+  }
+  canvas.addEventListener("dblclick", (event) => {
+    let best = 0.09,
+      selected = -1;
+    units.forEach((_, i) => {
+      const p = coordinates(i).project(camera);
+      if (p.z > 1 || p.z < 0 || current >= (rendered?.deaths[i] ?? Infinity))
+        return;
+      const d = Math.hypot(
+        p.x - ((2 * event.clientX) / innerWidth - 1),
+        p.y - (1 - (2 * event.clientY) / innerHeight),
+      );
+      if (d < best) {
+        best = d;
+        selected = i;
+      }
+    });
+    if (selected >= 0) focus(selected);
+  });
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.button === 2) follow = -1;
+  });
+  function home() {
+    follow = -1;
+    const portrait = camera.aspect < 0.83;
+    const panelSpace =
+      innerWidth <= 950 || innerHeight <= 590
+        ? 0
+        : Math.min(314, Math.max(255, innerWidth * 0.21)) + innerWidth * 0.02;
+    const factor = 2.81 / (1 - (2 * panelSpace) / innerWidth);
+    let distance = 21;
+    for (const u of units)
+      distance = Math.max(
+        distance,
+        ((Math.abs(u.x) + types[u.kind].r) * factor) / camera.aspect +
+          u.z +
+          0.5,
+        u.z * 1.6 + 12,
+      );
+    if (portrait) {
+      distance = 23;
+      for (const u of units)
+        distance = Math.max(
+          distance,
+          (Math.abs(u.x) + 2) * 2.5,
+          ((Math.abs(u.z) + types[u.kind].r) * 2.63) / camera.aspect +
+            u.x * 0.49,
+        );
+    }
+    controls.target.set(0, innerWidth < 800 ? 1 : 2.12, portrait ? -1.68 : 0);
+    if (portrait) camera.position.set(distance * 0.71, distance * 0.87, -1.68);
+    else camera.position.set(0, distance * 0.338 + 1.35, distance);
+    controls.update();
+  }
+  function resize() {
+    renderer.setPixelRatio(
+      Math.min(devicePixelRatio, innerWidth < 800 ? 1.55 : 1.7),
+    );
+    renderer.setSize(innerWidth, innerHeight, false);
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    home();
+  }
+  window.addEventListener("resize", resize);
+  resize();
+  function arrange(list: Fighter[]) {
+    terrain.fit(Math.max(14, ...list.map((u) => Math.hypot(u.x, u.z) + 1)));
+    actors.dispose();
+    units = list;
+    actors = armyMeshes(units, scene);
+    flags.forEach(({ root }, s) => {
+      const rows = units.filter((u) => u.side === s);
+      root.visible = rows.length > 0;
+      root.position.set(
+        (s ? 1 : -1) * 8.93,
+        0,
+        Math.min(-4, ...rows.filter((u) => u.kind !== 10).map((u) => u.z)) - 1,
+      );
+    });
+    home();
+  }
+  function render(time: number, replay: Replay | undefined, delta: number) {
+    rendered = replay;
+    current = replay ? time : 0;
+    if (follow >= 0) {
+      const target = coordinates(follow);
+      if (replay && time >= replay.deaths[follow]) target.y = 0.48;
+      camera.position.add(target.clone().sub(controls.target));
+      controls.target.copy(target);
+    }
+    const speed = Math.min(1, delta * controls.getDistance() * 0.58);
+    const x = Number(keys.has("d")) - Number(keys.has("a")),
+      z = Number(keys.has("s")) - Number(keys.has("w"));
+    if (x || z) follow = -1;
+    dir
+      .set(x, 0, z)
+      .applyAxisAngle(T.Object3D.DEFAULT_UP, controls.getAzimuthalAngle())
+      .multiplyScalar(speed);
+    controls.target.add(dir);
+    camera.position.add(dir);
+    controls.target.clamp(
+      new T.Vector3(-86, 0.15, -86),
+      new T.Vector3(86, 9, 86),
+    );
+    controls.update();
+    if (scene.fog instanceof T.Fog) {
+      const limit = Math.max(0, controls.getDistance() - 26);
+      scene.fog.near = 31 + limit;
+      scene.fog.far = 128 + limit;
+    }
+    const totals = actors.pose(time, replay);
+    updateFx(time, replay, units);
+    terrain.animate(time);
+    flags.forEach((f) => f.wave(time));
+    renderer.render(scene, camera);
+    return totals;
+  }
+  return {
+    home,
+    focus,
+    ready: () => Promise.all([terrain.ready, actors.ready]),
+    arrange,
+    render,
+    map(i: number) {
+      terrain.dispose();
+      terrain = landscape(i, scene);
+      terrain.fit(Math.max(14, ...units.map((u) => Math.hypot(u.x, u.z) + 1)));
+      home();
+    },
+  };
+}

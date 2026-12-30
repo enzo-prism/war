@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#17181d" />
+    <meta
+      name="description"
+      content="Build two armies, mix warriors, animals and machines, and replay a 3D battle from any angle."
+    />
+    <link rel="icon" href="/war.svg" />
+    <title>War — 3D Battle Simulator</title>
+  </head>
+  <body>
+    <canvas
+      id="field"
+      aria-label="3D battlefield. Drag to orbit, right-drag to pan, scroll to zoom."
+    ></canvas>
+    <div id="vignette"></div>
+    <div id="ui"></div>
+    <dialog id="modal"></dialog>
+    <script src="/src/main.ts" type="module"></script>
+  </body>
+</html>
