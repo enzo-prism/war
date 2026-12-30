@@ -1,3 +1,6 @@
+import { hero } from "./cast";
+import { champion } from "./champions";
+import { championRig } from "./championRig";
 import * as T from "three";
 import { model, equipment, colors } from "./models";
 import {
@@ -24,6 +27,8 @@ export function stance(
   sheet: ReturnType<typeof score> | null,
 ) {
   const { kind: k, side } = u;
+  const spec = hero(k);
+  const altitude = spec ? (replay ? 0 : 0.27) : 0;
   const index = Math.floor(time * hz),
     alpha = time * hz - index;
   const frame = replay?.frames[index],
@@ -68,10 +73,11 @@ export function stance(
     lift = dead ? Math.max(0, 3.73 * death - 4.905 * death ** 2) : 0;
   const slash = k === 0 || k === 13 || k === 14;
   const stridePhase = Math.sin(walk);
-  const lungeSize = [
-    0.137, 0.234, 0.047, 0.164, 0.16, 0, 0.018, 0.015, 0.156, 0.253, 0.73, 0.02,
-    0.02, 0.181, 0.19, 0.172, 0.163,
-  ][k];
+  const lungeSize =
+    [
+      0.137, 0.234, 0.047, 0.164, 0.16, 0, 0.018, 0.015, 0.156, 0.253, 0.73,
+      0.02, 0.02, 0.181, 0.19, 0.172, 0.163,
+    ][k] ?? (spec && spec.range < 5 ? 0.41 : 0.035);
   // Preserve space for the opposing fighter as the torso leans in.
   let extension = 1;
   if (frame && active && types[k].range < 5) {
@@ -80,8 +86,17 @@ export function stance(
     extension = ease(0.04, 0.78, dist - types[k].r - active.targetRadius);
   }
   const alive = 1 - collapse;
-  const jump =
-    k === 9
+  const flight = read(8, altitude);
+  const dive = k === 17 || k === 21 || k === 27;
+  const jump = spec
+    ? (spec.flight || spec.id === "beast" ? 0.142 * wind + 0.091 * attack : 0) +
+      spec.flight * flight * (1 + 0.092 * idle) +
+      (k === 22 || k === 30
+        ? 0.46 * wind
+        : k === 32 || k === 21 || k === 24
+          ? 0.29 * attack
+          : 0)
+    : k === 9
       ? 0.62 * attack
       : k === 8 && variant === 2
         ? 0.39 * wind
@@ -108,28 +123,38 @@ export function stance(
       alive -
     collapse * (machine ? 0.22 : 1.09);
   const lateral =
-    (k === 14 ? 0.36 : k === 13 ? 0.174 : k === 9 ? 0.16 : 0) *
+    (k === 32 || k === 24
+      ? 0.31
+      : k === 14
+        ? 0.36
+        : k === 13
+          ? 0.174
+          : k === 9
+            ? 0.16
+            : 0) *
     facing *
     (attack - wind * 0.71) *
     alive;
   const give = hit * (machine ? 0.04 : 0.281);
   const sideFall = k === 3 || k === 9 || k === 8;
   const tilt = collapse * (machine ? -0.16 : sideFall ? -0.06 : -1.519);
-  const lean = dragon
-    ? 0.38 * attack - 0.16 * wind
-    : k === 8
-      ? 0.122 * attack - 0.19 * wind
-      : k === 9
-        ? -0.196 * wind + 0.28 * follow
-        : k === 3
-          ? -0.151 * wind + 0.091 * attack
-          : k === 4
-            ? 0.133 * attack - 0.082 * wind
-            : machine
-              ? -0.057 * recoil
-              : 0.063 * moving +
-                (0.048 + 0.071 * extension) * attack -
-                0.071 * wind;
+  const lean = spec?.flight
+    ? (dive ? 0.91 : 0.45) * flight * moving + 0.089 * attack - 0.096 * wind
+    : dragon
+      ? 0.38 * attack - 0.16 * wind
+      : k === 8
+        ? 0.122 * attack - 0.19 * wind
+        : k === 9
+          ? -0.196 * wind + 0.28 * follow
+          : k === 3
+            ? -0.151 * wind + 0.091 * attack
+            : k === 4
+              ? 0.133 * attack - 0.082 * wind
+              : machine
+                ? -0.057 * recoil
+                : 0.063 * moving +
+                  (0.048 + 0.071 * extension) * attack -
+                  0.071 * wind;
   const twist =
     (k === 13
       ? 0.37
@@ -180,6 +205,7 @@ export function stance(
     death,
     walk,
     moving,
+    flight,
     idle,
     wind,
     follow,
@@ -259,7 +285,36 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         T.FloatType,
       ));
       poses.needsUpdate = true;
+      const spec = hero(k);
       async function mesh(type: number) {
+        if (spec) {
+          const geo = champion(k);
+          for (const name of ["movement", "action", "gesture", "grip"])
+            geo.setAttribute(
+              name,
+              new T.InstancedBufferAttribute(
+                new Float32Array(ids.length * 4),
+                4,
+              ),
+            );
+          const mat = new T.MeshStandardMaterial({
+            vertexColors: true,
+            side: T.DoubleSide,
+          });
+          const depth = new T.MeshDepthMaterial({
+            depthPacking: T.RGBADepthPacking,
+            side: T.DoubleSide,
+          });
+          championRig(mat, poses);
+          championRig(depth, poses);
+          const mesh = new T.InstancedMesh(geo, mat, ids.length);
+          mesh.customDepthMaterial = depth;
+          mesh.frustumCulled = false;
+          mesh.castShadow = mesh.receiveShadow = true;
+          mesh.count = 0;
+          scene.add(mesh);
+          return mesh;
+        }
         const { geometry, material } = await model(type);
         if (disposed) return;
         const geo = seams(geometry, type),
@@ -329,6 +384,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
           death,
           walk,
           moving,
+          flight,
           idle,
           wind,
           follow,
@@ -345,6 +401,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         } = stance(base, units[i], i, time, replay, sheet);
         if (!dead) total[side]++;
         if (!body) continue;
+        const spec = hero(k);
         if (dead && ragdoll && poses) {
           const frame = Math.min(ragdoll.length / 28 - 1, death * physicsHz);
           const offset = Math.floor(frame) * 28,
@@ -407,13 +464,22 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
               facing,
               guard ? reaction : -reaction,
             );
-            part.geometry.attributes.grip.setXYZW(
-              slot,
-              grip.x,
-              grip.y,
-              grip.z,
-              variant,
-            );
+            if (spec)
+              part.geometry.attributes.grip.setXYZW(
+                slot,
+                k,
+                spec.height,
+                spec.build,
+                spec.flight ? flight : 0,
+              );
+            else
+              part.geometry.attributes.grip.setXYZW(
+                slot,
+                grip.x,
+                grip.y,
+                grip.z,
+                variant,
+              );
             part.geometry.attributes.action.setXYZW(
               slot,
               death,

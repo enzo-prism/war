@@ -1,3 +1,4 @@
+import { hero } from "./cast";
 import type { PerspectiveCamera } from "three";
 import type { Fighter, Replay } from "./battle";
 import { score, melee, type Strike } from "./motion";
@@ -180,6 +181,39 @@ function playCue(
   function play(name: Sample, lvl: number, p = 1, delay = 0, length = 10) {
     voice(name, lvl * volume, pitch * p, pan, delay, length);
   }
+  const spec = hero(k);
+  if (windup && spec) {
+    switch (spec.id) {
+      case "cecil":
+        play("steel", 0.17, 1.89, 0, 0.31);
+        break;
+      case "eve":
+        play("bow", 0.37, 1.41);
+        play("steel", 0.15, 2.17, 0, 0.42);
+        break;
+      case "robot":
+        play("shot", 0.24, 1.73);
+        play("shot", 0.19, 1.84, 0.072);
+        break;
+      case "tech":
+        play("flame", 0.49, 1.92, 0, 0.48);
+        play("cut", 0.32, 0.68);
+        break;
+      case "dark":
+        play("cut", 0.32, 0.56);
+        break;
+      case "beast":
+        play("growl", 0.51, 0.77);
+        play("cut", 0.41, 0.65);
+        break;
+      case "thula":
+        play("cut", 0.47, 1.57);
+        break;
+      default:
+        play("cut", 0.26, 1.59 - a.strength * 0.8);
+    }
+    return;
+  }
   if (windup) {
     if (k === 10) {
       play("beast", 0.52, 0.95, 0, 1.36);
@@ -203,7 +237,23 @@ function playCue(
       );
     }
   } else {
-    if ((k === 5 || k === 11 || k === 4 || k === 16 || k === 10) && a.primary) {
+    if (hit.revived) {
+      play("steel", 0.48, 1.54);
+      play("mass", 0.32, 1.4);
+    } else if (hit.ward) play("steel", 0.17, 1.67, 0, 0.18);
+    if (spec && a.primary && melee(k) && spec.impulse >= 0.8) {
+      play("blast", 0.29, 1.43, 0, 0.47);
+      play("thud", 0.58, 0.62);
+    }
+    if (
+      (spec?.id === "cecil" ||
+        k === 5 ||
+        k === 11 ||
+        k === 4 ||
+        k === 16 ||
+        k === 10) &&
+      a.primary
+    ) {
       play("rubble", 0.6, k === 11 ? 0.72 : 1.21);
       play("blast", k === 4 ? 0.36 : 0.76, k === 5 ? 0.82 : 1.08);
       if (ctx) {
@@ -215,7 +265,7 @@ function playCue(
     }
     if (
       guarded ||
-      [5, 0, 15, 1, 3].includes(units[hit.to].kind) ||
+      [5, 0, 15, 1, 3, 29, 33].includes(units[hit.to].kind) ||
       ([13, 0, 15].includes(k) && !fatal)
     )
       play(

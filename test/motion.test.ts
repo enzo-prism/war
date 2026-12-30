@@ -54,7 +54,7 @@ test("direct seeks match forward sampling through the strike, release and recove
     assert.deepEqual(inspect(t), target);
   }
 });
-test("all 17 types have finite poses, including the first and last frames", () => {
+test("all types have finite poses, including the first and last frames", () => {
   for (let k = 0; k < types.length; k++) {
     const row = types.map((_, j) => Number(k === j));
     const units = formation([row, row]);

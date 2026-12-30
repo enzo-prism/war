@@ -1,3 +1,4 @@
+import { faction, factions, hero } from "./cast";
 import "@fontsource/anton/latin-400.css";
 import "@fontsource/barlow/latin-600.css";
 import "@fontsource/barlow/latin-700.css";
@@ -6,6 +7,7 @@ import "@fontsource/barlow-condensed/latin-800.css";
 import "./style.css";
 import {
   createIcons,
+  Search,
   Plus,
   Minus,
   ChevronDown,
@@ -54,6 +56,7 @@ import {
   soundOn,
 } from "./audio";
 const icons = {
+  Search,
   Plus,
   Minus,
   ChevronDown,
@@ -96,6 +99,7 @@ const defaults = [
   [0, 2, 3, 4],
   [15, 2, 8, 10],
 ];
+let preset: { order: number[][]; armies: number[][] } | undefined;
 let order = defaults.map((row) => [...row]);
 const armies: Armies = [0, 1].map((s) =>
   types.map((_, k) => [12, 6, 3, 1][order[s].indexOf(k)] || 0),
@@ -112,7 +116,6 @@ let map = 0,
   previous = performance.now(),
   mobileTeam = -1;
 const view = battlefield($<HTMLCanvasElement>("#field"));
-view.arrange(units);
 function panel(s: number) {
   return `<section id="army${s}" class="army team${s} ${mobileTeam === s ? "open" : ""}">
  <div class="team-head">${shield(s)}<h2>${names[s]} Army</h2><span class="total">${icon("users")}<b id="count${s}">${sum(armies[s])}</b></span><span class="small">${btn("close-team", "x", "Close army")}</span></div>
@@ -134,6 +137,7 @@ function setup() {
   return `<button id="map" data-cmd="maps"><img src="/map${map}.webp" alt="">${maps[map]}${icon("chevron-down")}</button>
  <div id="panels">${panel(0)}${panel(1)}</div>
  <div class="bottom">
+ <button id="showdown" data-cmd="showdown">${preset ? icon("rotate-ccw") + " Restore armies" : '<img alt="" src="/u17-0.webp"> Viltrumites <b>VS</b> Invincible <img alt="" src="/u27-1.webp">'}</button>
  <div id="launch">${[0, 1].map((s) => `<button class="small team${s}" data-cmd="team ${s}" aria-label="Edit ${names[s]} army">${shield(s)}<b id="mobile${s}">${sum(armies[s])}</b></button>`).join("")}
  <button id="start" class="gold" data-cmd="start">${icon("swords")}Start War</button></div>
  <div id="tips"><span>${icon("mouse")}Drag to orbit</span><span>${icon("move")}Right drag to pan</span><span>${icon("scan")}Scroll to zoom</span></div>
@@ -180,27 +184,86 @@ function update(s: number, replace = true) {
   validate();
 }
 function show(title: string, html: string) {
-  modal.innerHTML = `<header><h2>${title}</h2>${btn("close", "x", "Close")}</header>${html}`;
+  modal.classList.remove("picker");
+  modal.setAttribute("aria-labelledby", "dialogTitle");
+  modal.innerHTML = `<header><h2 id="dialogTitle">${title}</h2>${btn("close", "x", "Close")}</header>${html}`;
   refresh();
   modal.showModal();
   modal.scrollTop = 0;
 }
+
+let category = -1;
+const members = (group: number) =>
+  types.map((_, i) => i).filter((i) => group < 0 || faction(i) === group);
 function library() {
-  const selected = order[side];
+  category = -1;
   show(
     names[side] + " Army",
-    `<p>Select units to add or remove. Each side can field up to 100 troops.</p><div class="library team${side}">${types
-      .map(
-        (
-          u,
-          k,
-        ) => `<button data-cmd="pick ${k}" aria-pressed="${selected.includes(k)}">
- <img src="/u${k}-${side}.webp" alt=""><strong>${u.name}</strong><small>${u.hp} HP · ${u.power} damage</small><span>${u.role}</span>${selected.includes(k) ? icon("check") : ""}</button>`,
-      )
-      .join(
-        "",
-      )}</div><footer><span id="capacity">${sum(armies[side])} / ${cap} units</span><button class="gold" data-cmd="close">Done</button></footer>`,
+    `
+ <div class="filters"><nav aria-label="Unit factions">${["All", ...factions].map((name, j) => `<button data-cmd="filter ${j - 1}" aria-pressed="${j === 0}">${name}</button>`).join("")}</nav>
+ <label>${icon("search")}<input id="search" type="search" autocomplete="off" aria-label="Search units and abilities" placeholder="Search units or powers"></label></div>
+ <div class="library team${side}"></div>
+ <footer><span id="capacity" role="status"></span><button id="squad" data-cmd="squad" hidden></button><button class="gold" data-cmd="close">Done</button></footer>`,
   );
+  modal.classList.add("picker");
+  cards();
+}
+function cards(keep = -1) {
+  const box = $(".library");
+  const query = $<HTMLInputElement>("#search").value.trim().toLowerCase();
+  const indices = members(category).filter((i) => {
+    const u = types[i];
+    return [u.name, u.role, hero(i)?.skill, factions[faction(i)]]
+      .join(" ")
+      .toLowerCase()
+      .includes(query);
+  });
+  const offset = keep >= 0 ? box.scrollTop : 0;
+  box.innerHTML =
+    indices
+      .map((k) => {
+        const u = types[k],
+          special = hero(k),
+          on = armies[side][k] > 0;
+        return `<button data-cmd="pick ${k}" aria-pressed="${on}" style="--energy:${special?.tint ?? "#ae975e"}">
+    <div class="portrait"><img src="/u${k}-${side}.webp" alt="">${on ? icon("check") : ""}</div>
+    <strong>${u.name}</strong><small>${u.hp} HP · ${u.power} DMG</small>
+    <span>${special ? `<b>${special.skill}</b> ` : ""}${u.role}</span></button>`;
+      })
+      .join("") ||
+    '<p class="empty">No matching units. Try a different name or ability.</p>';
+  box.scrollTop = offset;
+  $("#capacity").textContent = sum(armies[side]) + " / " + cap + " units";
+  const squad = $<HTMLButtonElement>("#squad");
+  squad.hidden = category < 1 || !!query;
+  const missing = members(category).filter((i) => !armies[side][i]).length;
+  squad.textContent = missing ? "Add full team" : "Team added";
+  squad.disabled = !missing;
+  refresh();
+  if (keep >= 0)
+    box
+      .querySelector<HTMLButtonElement>('[data-cmd="pick ' + keep + '"]')
+      ?.focus({ preventScroll: true });
+}
+function togglePreset() {
+  if (!preset) {
+    preset = {
+      armies: armies.map((a) => a.slice()),
+      order: order.map((a) => a.slice()),
+    };
+    for (const s of [0, 1]) {
+      order[s] = members(s + 1);
+      armies[s] = types.map((_, i) => Number(faction(i) === s + 1));
+    }
+  } else {
+    order = preset.order;
+    armies[0] = preset.armies[0];
+    armies[1] = preset.armies[1];
+    preset = undefined;
+  }
+  units = formation(armies);
+  view.arrange(units);
+  paint();
 }
 function audioButtons() {
   const b = $("[data-cmd=music]");
@@ -306,7 +369,7 @@ document.addEventListener("click", (e) => {
       if (replay) play(false);
       show(
         "How to play",
-        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix 17 types, or roll the dice for a surprise army. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
+        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix ${types.length} types, or roll the dice for a surprise army. Search by name or power. Select a faction to add all ten members at once. The versus button previews both full teams. Restore armies brings back your earlier lineup. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
       );
       break;
     case "close":
@@ -371,21 +434,45 @@ document.addEventListener("click", (e) => {
       side = s;
       library();
       break;
+    case "showdown":
+      togglePreset();
+      break;
+    case "filter":
+      category = s;
+      modal
+        .querySelectorAll("[data-cmd^=filter]")
+        .forEach((el, i) =>
+          el.setAttribute("aria-pressed", String(i === s + 1)),
+        );
+      cards();
+      break;
+    case "squad": {
+      const add = members(category).filter((i) => !armies[side][i]);
+      if (add.length + sum(armies[side]) > cap) {
+        $("#capacity").textContent = "Need " + add.length + " open slots";
+        break;
+      }
+      for (const i of add) {
+        armies[side][i] = 1;
+        if (!order[side].includes(i)) order[side].push(i);
+      }
+      update(side);
+      cards();
+      break;
+    }
     case "pick": {
-      if (order[side].includes(s)) {
+      if (armies[side][s]) {
         order[side] = order[side].filter((n) => n !== s);
         armies[side][s] = 0;
       } else if (sum(armies[side]) < cap) {
-        order[side].push(s);
+        if (!order[side].includes(s)) order[side].push(s);
         armies[side][s] = 1;
       } else {
         $("#capacity").innerText = "Army full · remove units first";
         break;
       }
       update(side);
-      const scroll = modal.scrollTop;
-      library();
-      modal.scrollTop = scroll;
+      cards(s);
       $("#army" + side + " .rows").scrollTop = 9999;
       break;
     }
@@ -419,6 +506,10 @@ function notice() {
 }
 document.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
+  if (el.id === "search") {
+    cards();
+    return;
+  }
   if (el.type === "range") {
     play(false);
     time =
@@ -552,5 +643,10 @@ function tick(now: number) {
   }
   requestAnimationFrame(tick);
 }
-paint();
+if (new URLSearchParams(location.search).get("match") === "invincible") {
+  togglePreset();
+} else {
+  view.arrange(units);
+  paint();
+}
 requestAnimationFrame(tick);

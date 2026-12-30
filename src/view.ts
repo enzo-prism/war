@@ -1,3 +1,4 @@
+import { hero } from "./cast";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { armyMeshes } from "./actors";
@@ -160,13 +161,16 @@ export function battlefield(canvas: HTMLCanvasElement) {
       next = rendered?.frames[index + 1] || f;
     const read = (j: number) =>
       f && next ? f[j] + (next[j] - f[j]) * (current * hz - index) : 0;
+    const spec = hero(u.kind);
     return new T.Vector3(
       f ? read(i * stride) : u.x,
-      u.kind === 10
-        ? 5 - 2.19 * read(i * stride + 8)
-        : u.kind === 4 || u.kind === 5
-          ? 1.95
-          : 1.13,
+      spec
+        ? spec.height * 0.65 + spec.flight * (f ? read(i * stride + 8) : 0.27)
+        : u.kind === 10
+          ? 5 - 2.19 * read(i * stride + 8)
+          : u.kind === 4 || u.kind === 5
+            ? 1.95
+            : 1.13,
       f ? read(i * stride + 1) : u.z,
     );
   }

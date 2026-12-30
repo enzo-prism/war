@@ -1,5 +1,9 @@
 # Art and sound credits
 
+## Character adaptations
+
+The Invincible universe fighters are unofficial fan adaptations based on user-supplied visual material. The game builds the meshes in code and uses rendered portraits of the models. Reference sheets and source frames are excluded from this repository. All rights to the underlying Invincible characters and designs remain with their respective owners. Neither the MIT code license nor the CC0 asset credits below cover those characters.
+
 ## 3D models
 
 Mint distributes the following original GLBs under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The local versions have simplified meshes and WebP textures. War adds scale, gear, movement, faction colors and generated portraits. Some roles use stand-ins, including the modified WWI infantry model for the Civil War soldier and a trebuchet for the catapult.

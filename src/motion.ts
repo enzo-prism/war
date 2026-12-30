@@ -1,3 +1,4 @@
+import { hero } from "./cast.ts";
 // All poses are sampled in battle seconds, including the preparation before
 // a simulated hit. Scrubbing never needs to replay an animation mixer.
 import {
@@ -90,8 +91,10 @@ export function score(replay: Replay, units: Fighter[]) {
           (tick + from + to) % 4 === 0));
     const variant = primary ? (out[from].length + from * 7) % 3 : prev!.variant;
     const radius = Math.min(types[victim].r * 0.74, d * 0.45);
-    const y =
-      victim === 10
+    const target = hero(victim);
+    const y = target
+      ? target.height * 0.66 + target.flight * f[to * stride + 8]
+      : victim === 10
         ? 4.7 - 2.19 * f[to * stride + 8]
         : victim === 4
           ? 1.95
@@ -112,8 +115,11 @@ export function score(replay: Replay, units: Fighter[]) {
       targetRadius: types[victim].r,
       contact,
       release,
-      start: Math.max(0, release - preparation[k]),
-      end: release + recovery[k],
+      start: Math.max(
+        0,
+        release - (preparation[k] ?? Math.min(0.54, types[k].period * 0.38)),
+      ),
+      end: release + (recovery[k] ?? Math.min(0.56, types[k].period * 0.47)),
       variant,
       landed,
       fatal,
@@ -124,8 +130,9 @@ export function score(replay: Replay, units: Fighter[]) {
       z: z - dz * radius,
       dx,
       dz,
-      strength:
-        k === 5
+      strength: hero(k)
+        ? Math.min(1, types[k].power / 116)
+        : k === 5
           ? 1
           : k === 11 || k === 4
             ? 0.86

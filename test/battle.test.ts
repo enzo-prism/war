@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formation, simulate, sum, stride, hz } from "../src/battle.ts";
+import { formation, simulate, types, sum, stride, hz } from "../src/battle.ts";
 test("mirrored formations preserve all quantities", () => {
   const army = [16, 10, 8, 4, 2],
     n = sum(army),
@@ -22,10 +22,14 @@ test("replay is deterministic and extends beyond the last casualty", () => {
   assert.ok(r.deaths.filter(isFinite).every((t) => t < r.duration - 1));
   assert.ok(r.hits.some((h) => u[h.from].kind === 2));
 });
-test("full armies resolve for all 17 unit types and mixed forces", () => {
-  for (let i = 0; i < 18; i++) {
-    const army = Array.from({ length: 17 }, (_, j) =>
-      i === 17 ? (j < 15 ? 6 : 5) : i === j ? 100 : 0,
+test("full armies resolve for all unit types and mixed forces", () => {
+  for (let i = 0; i <= types.length; i++) {
+    const army = Array.from({ length: types.length }, (_, j) =>
+      i === types.length
+        ? Math.floor(100 / types.length) + Number(j < 100 % types.length)
+        : i === j
+          ? 100
+          : 0,
     );
     const units = formation([army, army]),
       r = simulate(units, 123);
@@ -45,10 +49,10 @@ test("full armies resolve for all 17 unit types and mixed forces", () => {
   }
 });
 test("every matchup enters combat and resolves", () => {
-  for (let a = 0; a < 17; a++)
-    for (let b = 0; b < 17; b++) {
+  for (let a = 0; a < types.length; a++)
+    for (let b = 0; b < types.length; b++) {
       const unit = (k: number) =>
-        Array.from({ length: 17 }, (_, j) => Number(k === j));
+        Array.from({ length: types.length }, (_, j) => Number(k === j));
       const r = simulate(formation([unit(a), unit(b)]), 345);
       assert.ok(r.deaths.some(isFinite), a + " vs " + b);
     }

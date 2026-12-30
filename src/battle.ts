@@ -1,3 +1,4 @@
+import { cast, hero, faction, start } from "./cast.ts";
 import { humanoid, tumble } from "./physics.ts";
 export const types = [
   {
@@ -170,6 +171,7 @@ export const types = [
     r: 2.1,
     role: "A mounted warrior rams through the front rank.",
   },
+  ...cast,
 ];
 export const cap = 100,
   hz = 15;
@@ -190,6 +192,27 @@ export function formation(armies: Armies) {
       ),
     );
     let depth = 3.64;
+    // Pack mixed specialists into shared ranks instead of spawning
+    // a single file when the roster includes many different heroes.
+    const roster = cast
+      .flatMap((_, i) => Array<number>(army[start + i] || 0).fill(start + i))
+      .sort((a, b) => types[a].range - types[b].range);
+    for (let first = 0; first < roster.length;) {
+      const slice = roster.slice(
+        first,
+        first + Math.max(1, Math.floor(width / 1.64)),
+      );
+      const gaps = slice.map((k) => Math.max(1.31, types[k].r * 2.32));
+      const row = Math.max(...gaps);
+      depth += row * 0.5;
+      let z = -sum(gaps) / 2;
+      slice.forEach((kind, j) => {
+        units.push({ kind, side, x: sign * depth, z: z + gaps[j] * 0.5 });
+        z += gaps[j];
+      });
+      depth += row * 0.5;
+      first += slice.length;
+    }
     for (const kind of [
       0, 15, 13, 14, 1, 8, 9, 3, 16, 4, 7, 6, 2, 5, 11, 12, 10,
     ]) {
@@ -234,6 +257,8 @@ export type Hit = {
   to: number;
   launch: number;
   applied?: number;
+  revived?: boolean;
+  ward?: boolean;
   fatal?: boolean;
   time: number;
   x: number;
@@ -265,6 +290,12 @@ export function simulate(units: Fighter[], seed: number): Replay {
     dz: 0,
     impact: -10,
     altitude: 0,
+    champion: hero(u.kind),
+    strikes: 0,
+    wounds: 0,
+    revived: false,
+    slow: 0,
+    blink: 0,
   }));
   type Actor = (typeof fighters)[number];
   const deaths = fighters.map(() => Infinity);
@@ -280,7 +311,10 @@ export function simulate(units: Fighter[], seed: number): Replay {
     if (!alive.some((a) => a.side === 0) || !alive.some((a) => a.side === 1))
       end = Math.min(end, t + 2.24);
     // Decide movement and attacks from the same snapshot for both armies.
+    const guards = alive.filter((a) => a.champion?.id === "argall");
     for (const a of alive) {
+      const spec = a.champion,
+        key = spec?.id;
       a.dx = a.dz = 0;
       let target: Actor | undefined,
         best = Infinity,
@@ -289,7 +323,16 @@ export function simulate(units: Fighter[], seed: number): Replay {
         if (a.side === b.side) continue;
         const d = distance(a, b);
         const weight = a.kind === 14 && b.stat.range > 5 ? 0.1 : 1;
-        const rank = a.kind === 12 && d < 27 ** 2 ? b.hp / 1000 : d * weight;
+        const rank =
+          key === "beast"
+            ? d / b.stat.hp ** 2
+            : key === "kregg"
+              ? d * (b.hp / b.stat.hp) ** 2
+              : (key === "anissa" || key === "dark") && b.stat.range >= 5
+                ? d * 0.06
+                : a.kind === 12 && d < 27 ** 2
+                  ? b.hp / 1000
+                  : d * weight;
         if (rank < score) {
           target = b;
           best = d;
@@ -305,6 +348,14 @@ export function simulate(units: Fighter[], seed: number): Replay {
       if (a.kind === 10)
         a.altitude +=
           (Math.min(1, Math.max(0, (6 - d) / 2.7)) - a.altitude) * 0.23;
+      if (spec?.flight)
+        a.altitude +=
+          (Math.max(0, Math.min(1, (d - 1.4) / 3.5)) - a.altitude) * 0.31;
+      if (key === "cecil" && d < 3.8 && t >= a.blink) {
+        a.blink = t + 5.5;
+        a.dx = -dx * 6;
+        a.dz = -dz * 6;
+      }
       const turn = Math.atan2(dx, dz) - a.angle;
       a.angle += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.48;
       if (
@@ -314,7 +365,11 @@ export function simulate(units: Fighter[], seed: number): Replay {
           a.stat.range + Math.max(0, b.stat.r - 0.44),
         )
       ) {
-        const step = a.stat.speed / hz;
+        const warp = key === "dark" && d > 3 && t >= a.blink;
+        if (warp) a.blink = t + 3.7;
+        const step = warp
+          ? Math.min(8, d - 1.22)
+          : (a.stat.speed / hz) * (a.slow > t ? 0.38 : 1);
         a.dx = dx * step;
         a.dz = dz * step;
         if (a.kind === 14 && d > 5) a.dz += Math.sign(a.z || 1) * step * 0.45;
@@ -322,9 +377,15 @@ export function simulate(units: Fighter[], seed: number): Replay {
         const charge =
           (a.kind === 3 || a.kind === 9 || a.kind === 16) && a.last < 0;
         a.last = t;
-        a.ready = t + a.stat.period * (0.9 + random() * 0.2);
-        const splash =
-          a.kind === 4 || a.kind === 16
+        a.strikes++;
+        a.ready =
+          t +
+          a.stat.period *
+            (0.9 + random() * 0.2) *
+            (key === "mark" && a.hp < a.stat.hp / 2 ? 0.59 : 1);
+        const splash = spec
+          ? spec.splash
+          : a.kind === 4 || a.kind === 16
             ? 2
             : a.kind === 11
               ? 4
@@ -340,7 +401,8 @@ export function simulate(units: Fighter[], seed: number): Replay {
                     o !== b &&
                     o.side !== a.side &&
                     (a.kind !== 4 || distance(o, a) < 6.25) &&
-                    distance(o, b) < (a.kind === 11 ? 9 : 5),
+                    distance(o, b) <
+                      (key === "cecil" ? 15 : spec ? 8 : a.kind === 11 ? 9 : 5),
                 )
                 .slice(0, splash),
             ]
@@ -356,20 +418,47 @@ export function simulate(units: Fighter[], seed: number): Replay {
                 : o.kind === 15 && a.stat.range > 5
                   ? 0.64
                   : 1;
+          const skill =
+            key === "nolan" && a.strikes === 1
+              ? 2
+              : key === "thragg" && (o.champion?.flight || o.kind === 10)
+                ? 1.3
+                : key === "conquest" && a.hp < a.stat.hp / 2
+                  ? 1.47
+                  : key === "kregg" && o.hp < o.stat.hp * 0.35
+                    ? 1.8
+                    : key === "anissa" && o.stat.range >= 5
+                      ? 1.6
+                      : key === "vidor" && a.strikes % 3 === 0
+                        ? 2
+                        : key === "thaedus" && faction(o.kind) === 1
+                          ? 1.6
+                          : key === "robot" &&
+                              [0, 1, 5, 15, 16].includes(o.kind)
+                            ? 1.6
+                            : 1;
           const flight =
-            a.kind === 2
-              ? d / 16 + 0.12
-              : a.kind === 11
-                ? 0.66 + d / 13
-                : a.kind === 5
-                  ? 0.12 + d / 32
-                  : a.kind === 10
-                    ? 0.45
-                    : a.stat.range > 5
-                      ? 0.12
-                      : a.kind === 4
-                        ? 0.36
-                        : 0.2;
+            key === "cecil"
+              ? 0.91
+              : spec
+                ? spec.range > 5
+                  ? 0.19 + d / 63
+                  : key === "thula"
+                    ? 0.33
+                    : 0.22
+                : a.kind === 2
+                  ? d / 16 + 0.12
+                  : a.kind === 11
+                    ? 0.66 + d / 13
+                    : a.kind === 5
+                      ? 0.12 + d / 32
+                      : a.kind === 10
+                        ? 0.45
+                        : a.stat.range > 5
+                          ? 0.12
+                          : a.kind === 4
+                            ? 0.36
+                            : 0.2;
           const hit = {
             from: a.i,
             to: o.i,
@@ -381,7 +470,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
           hits.push(hit);
           pending.push({
             hit,
-            power: a.stat.power * mult * (0.88 + random() * 0.24),
+            power: a.stat.power * mult * skill * (0.88 + random() * 0.24),
           });
         }
       }
@@ -410,14 +499,41 @@ export function simulate(units: Fighter[], seed: number): Replay {
       pending.splice(i, 1);
       const a = fighters[hit.to];
       if (a.hp <= 0) continue;
-      a.hp = Math.max(0, a.hp - power);
+      const id = a.champion?.id,
+        effect = fighters[hit.from].champion;
+      const guarded = guards.some(
+        (g) => g !== a && g.hp > 0 && g.side === a.side && distance(a, g) < 25,
+      );
+      const resist =
+        id === "allen"
+          ? Math.min(0.4, 0.055 * a.wounds)
+          : id === "eve" && fighters[hit.from].stat.range >= 5
+            ? 0.44
+            : 0;
+      if (guarded || resist > 0) hit.ward = true;
+      a.hp = Math.max(0, a.hp - power * (guarded ? 0.8 : 1) * (1 - resist));
+      a.wounds++;
+      if (id === "immortal" && !a.hp && !a.revived) {
+        hit.revived = true;
+        a.revived = true;
+        a.hp = a.stat.hp * 0.35;
+      }
+      if (effect?.id === "thula" || effect?.id === "gda") {
+        a.slow = t + 1.12;
+        if (effect.id === "gda") a.ready = Math.max(a.ready, t + 0.33);
+      }
       hit.applied = t;
       hit.fatal = a.hp === 0;
       a.impact = t;
       const attacker = fighters[hit.from];
-      if ([4, 5, 11, 16].includes(attacker.kind) && a.stat.r < 1.4) {
+      if (
+        (effect?.impulse || [4, 5, 11, 16].includes(attacker.kind)) &&
+        a.stat.r < 1.4
+      ) {
         const length = Math.sqrt(distance(a, attacker)) || 1;
-        const impulse = (attacker.kind === 5 ? 1.32 : 0.78) / (1 + a.stat.r);
+        const impulse =
+          (effect?.impulse ?? (attacker.kind === 5 ? 1.32 : 0.78)) /
+          (1 + a.stat.r);
         a.dx += ((a.x - attacker.x) / length) * impulse;
         a.dz += ((a.z - attacker.z) / length) * impulse;
       }
@@ -432,7 +548,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
               ? 6.25
               : 2.26 + power * 0.029) * (a.kind === 4 ? 0.63 : 1);
           ragdolls[a.i] = tumble(
-            a.kind === 4 ? 3.58 : 1.85,
+            a.champion?.height ?? (a.kind === 4 ? 3.58 : 1.85),
             force,
             bearing,
             debris,

@@ -1,3 +1,4 @@
+import { hero } from "./cast";
 import { score, clamp, ease, melee, type Strike } from "./motion";
 import { ribbons } from "./ribbons";
 const fract = (v: number) => v - Math.floor(v);
@@ -5,6 +6,16 @@ import * as T from "three";
 import { type Replay, type Fighter, hz, stride } from "./battle.ts";
 const Y = new T.Vector3(0, 1, 0);
 export function effects(scene: T.Scene) {
+  const rings = new T.InstancedMesh(
+    new T.TorusGeometry(1, 0.021, 5, 36),
+    new T.MeshBasicMaterial(),
+    560,
+  );
+  const crystals = new T.InstancedMesh(
+    new T.OctahedronGeometry(1),
+    new T.MeshBasicMaterial(),
+    200,
+  );
   const debris = new T.InstancedMesh(
     new T.DodecahedronGeometry(0.5),
     new T.MeshBasicMaterial(),
@@ -52,7 +63,7 @@ export function effects(scene: T.Scene) {
   const p = new T.Object3D(),
     color = new T.Color(),
     dir = new T.Vector3();
-  for (const m of [debris, trails, plume, mark]) {
+  for (const m of [debris, trails, plume, mark, rings, crystals]) {
     m.setColorAt(0, new T.Color());
     m.frustumCulled = false;
     scene.add(m);
@@ -133,10 +144,11 @@ export function effects(scene: T.Scene) {
     power: number,
     scale: number,
     warm = true,
+    tint?: string,
   ) {
     const l = lights.reduce((a, b) => (a.intensity < b.intensity ? a : b));
     if (l.intensity >= power) return;
-    l.color.set(warm ? 0xff9c39 : 0xffdeaa);
+    l.color.set(tint ?? (warm ? 0xff9c39 : 0xffdeaa));
     l.intensity = power;
     l.position.set(x, y, z);
     l.distance = scale;
@@ -204,6 +216,156 @@ export function effects(scene: T.Scene) {
       );
     }
   }
+  // Effects share the recorded launch and impact coordinates. Even a mid-flight
+  // seek reconstructs the same projectile, including shots fired before death.
+  function halo(
+    x: number,
+    y: number,
+    z: number,
+    r: number,
+    c: string,
+    energy: number,
+    axis?: number,
+  ) {
+    if (energy <= 0) return;
+    p.position.set(x, y, z);
+    if (axis === undefined) p.rotation.set(Math.PI / 2, 0, 0);
+    else p.rotation.set(0, axis, 0);
+    p.scale.setScalar(r);
+    draw(rings, c, energy);
+  }
+  function powers(a: Strike, age: number, dt: number, replay: Replay) {
+    const { hit: h, kind: k, x, y, z, dx, dz, primary } = a;
+    const spec = hero(k)!;
+    const { id, tint: c } = spec;
+    if (primary && id === "cecil" && dt >= 0 && age < 0.28) {
+      const f = 1 - ease(0.01, 0.28, age);
+      halo(x, 0.09, z, 1.87, c, 2 * f);
+      halo(x, 0.08, z, 0.15 + Math.abs(age) * 2.3, c, 3 * f);
+      for (const v of [-1, 1]) {
+        streak(x + v * 1.84, 0.09, z, 1, 0, 0, 0.74, 0.038, c, 3 * f);
+        streak(x, 0.09, z + v * 1.84, 0, 0, 1, 0.74, 0.038, c, 3 * f);
+      }
+      if (age > -0.12) {
+        streak(
+          x,
+          14,
+          z,
+          0,
+          1,
+          0,
+          28,
+          0.026 + f * ease(-0.12, 0.05, age) * 0.63,
+          c,
+          5,
+        );
+        puff(x, 0.43, z, 4.1 * f, f, c, 6);
+      }
+    } else if (melee(k)) {
+      if (
+        primary &&
+        age > -0.23 &&
+        age < 0.17 &&
+        (id === "thula" || id === "beast")
+      ) {
+        const u = clamp((age + 0.23) / 0.4);
+        const reach = Math.hypot(x - h.x, z - h.z);
+        for (let j = 0; j < (id === "beast" ? 3 : 1); j++) {
+          for (let i = 0; i < 11; i++) {
+            const q = u - i * 0.022;
+            if (q < 0) continue;
+            const angle = (q - 0.55) * 2.6;
+            const vx = dx * Math.cos(angle) + dz * Math.sin(angle),
+              vz = dz * Math.cos(angle) - dx * Math.sin(angle);
+            streak(
+              h.x + reach * vx,
+              y + 0.7 - q * 1.2 + j * 0.112,
+              h.z + reach * vz,
+              vz,
+              -0.46 / reach,
+              -vx,
+              reach * 0.065,
+              0.047 * (1 - i / 11) * (1 - u),
+              c,
+              3,
+            );
+          }
+        }
+      }
+    } else if (primary && dt >= 0 && age < 0.15) {
+      const f =
+        replay.frames[
+          Math.min(replay.frames.length - 1, Math.round(h.launch * hz))
+        ];
+      const sy = spec.height * 0.71 + spec.flight * f[h.from * stride + 8];
+      const u = clamp(dt / Math.max(0.01, a.contact - a.release));
+      const fade = 1 - ease(0.002, 0.15, age);
+      const reach = Math.min(0.8, 0.52 * Math.hypot(x - h.x, z - h.z));
+      for (const side of id === "robot" ? [-1, 1] : [0]) {
+        const ox = h.x + dx * reach + dz * 0.23 * side,
+          oz = h.z + dz * reach - dx * 0.23 * side;
+        const vx = x - ox,
+          vy = y - sy,
+          vz = z - oz;
+        const len = Math.hypot(vx, vy, vz);
+        const tx = ox + vx * u,
+          ty = sy + vy * u,
+          tz = oz + vz * u;
+        const tail = Math.min(
+          u,
+          id === "tech" ? 1 : id === "robot" ? 0.38 : 0.23,
+        );
+        const m = u - tail * 0.5;
+        streak(
+          ox + vx * m,
+          sy + vy * m,
+          oz + vz * m,
+          vx,
+          vy,
+          vz,
+          tail * len,
+          (id === "tech" ? 0.118 : 0.054) * fade,
+          c,
+          3,
+        );
+        puff(ox, sy, oz, 0.67, fade * 0.8, c, 4);
+        puff(tx, ty, tz, id === "eve" ? 1.5 : 0.74, fade * 0.82, c, 4);
+        flash(tx, ty, tz, 10 * fade, 3, true, c);
+        if (id === "eve") {
+          p.position.set(tx, ty, tz);
+          p.rotation.set(0, Math.atan2(dx, dz), dt * 6);
+          p.scale.set(0.37 * fade, 0.37 * fade, 0.61 * fade);
+          draw(crystals, c, 1.68);
+          halo(tx, ty, tz, 0.49 * fade, c, 3, Math.atan2(dx, dz));
+        }
+      }
+    }
+    if (age < 0 || !a.landed || !primary) return;
+    if (
+      id === "cecil" ||
+      id === "lucan" ||
+      id === "conquest" ||
+      (id === "nolan" && h.launch < 1.8)
+    ) {
+      const radius = id === "cecil" ? 3.75 : id === "lucan" ? 2.76 : 1.76;
+      wave(x, z, age, radius);
+      burst(x, 0.12, z, age, 12, soil, radius * 0.62);
+      if (id === "cecil") {
+        sparks(a, age, 31, 2);
+        burst(x, 0.63, z, age, 12, "#58473d", 2.15, true);
+        flash(x, 0.92, z, 132 * (1 - ease(0.09, 0.55, age)), 9, true, c);
+      }
+    }
+    if (age < 0.3) {
+      const f = 1 - ease(0.014, 0.3, age);
+      if (!melee(k) || a.fatal || spec.impulse >= 1) {
+        halo(x, y, z, 0.21 + age * 3.48, c, 2.8 * f, Math.atan2(dx, dz));
+        sparks(a, age, 9, 1.2);
+      }
+      puff(x, y, z, (0.79 + a.strength) * f, 0.64, c, 3.1);
+      flash(x, y, z, 12 * f, 2.9, true, c);
+    }
+  }
   let soil = "#eac195";
   function update(
     t: number,
@@ -214,7 +376,13 @@ export function effects(scene: T.Scene) {
     soil = ["#dfa875", "#e9f3ff", "#a19263"][biome];
     blades.clear();
     for (const light of lights) light.intensity = 0;
-    plume.count = mark.count = trails.count = debris.count = 0;
+    rings.count =
+      crystals.count =
+      plume.count =
+      mark.count =
+      trails.count =
+      debris.count =
+        0;
     if (!replay) return;
     const frame = replay.frames[Math.floor(t * hz)];
     const sheet = score(replay, units);
@@ -225,12 +393,37 @@ export function effects(scene: T.Scene) {
         dt = t - a.release;
       if (age > 1.93) continue;
       if (primary) blades.sweep(sheet, a, t, units, replay);
+      if (h.revived && age >= 0 && age < 1.08) {
+        for (let j = 0; j < 3; j++)
+          halo(
+            x,
+            0.12 + 2.34 * age + j * 0.23,
+            z,
+            0.84 - 0.46 * age,
+            "#ffd852",
+            4 * (1 - age / 1.08),
+          );
+        flash(x, y, z, 49 * (1 - age / 1.08), 4);
+      } else if (h.ward && age >= 0 && age < 0.21) {
+        const color =
+          hero(units[h.to].kind)?.id === "eve" ? "#ff59c5" : "#ffcf66";
+        halo(
+          x,
+          y,
+          z,
+          0.17 + age * 2.6,
+          color,
+          3 * (1 - age / 0.21),
+          Math.atan2(dx, dz),
+        );
+      }
+      if (hero(k)) powers(a, age, dt, replay);
       const bomb = k === 5 || k === 11,
         fire = k === 10,
         gun = k === 6 || k === 7 || k === 12;
       if (k === 14 && dt > -0.14 && dt < 0.38)
         burst(h.x, 0.53, h.z, dt + 0.14, 6, "#485060", 0.57, true);
-      if (primary && !melee(k) && dt >= 0 && age < 0.63) {
+      if (!hero(k) && primary && !melee(k) && dt >= 0 && age < 0.63) {
         const duration = Math.max(0.01, a.contact - a.release),
           u = clamp(dt / duration);
         const dist = Math.hypot(x - h.x, z - h.z);
@@ -363,7 +556,7 @@ export function effects(scene: T.Scene) {
         }
       }
       if (age < 0 || !a.landed) continue;
-      const armor = [0, 1, 3, 5, 15].includes(units[h.to].kind);
+      const armor = [0, 1, 3, 5, 15, 29, 33].includes(units[h.to].kind);
       if ((bomb || fire) && primary) {
         const scale = fire ? 0.79 : k === 11 ? 1.18 : 1;
         if (age < 0.68) {
@@ -420,7 +613,12 @@ export function effects(scene: T.Scene) {
           if (k === 4) burst(x, 0.06, z, age, 14, "#846349", 1.055);
         }
       }
-      if (!guarded && ![5, 11, 16].includes(units[h.to].kind) && age < 0.55) {
+      if (
+        !guarded &&
+        !h.ward &&
+        ![5, 11, 16, 29, 33].includes(units[h.to].kind) &&
+        age < 0.55
+      ) {
         const r = fatal ? 0.87 : 0.48;
         burst(
           x + dx * age * 1.57,
@@ -446,6 +644,43 @@ export function effects(scene: T.Scene) {
       const age = t - death;
       if (age < 0) {
         const walk = frame[i * stride + 3];
+        const spec = hero(units[i].kind);
+        if (spec && walk > 0) {
+          const j = i * stride;
+          const prev = replay.frames[Math.max(0, Math.floor((t - 0.16) * hz))];
+          const x = frame[j],
+            z = frame[j + 1],
+            vx = x - prev[j],
+            vz = z - prev[j + 1];
+          const d = Math.hypot(vx, vz);
+          if ((spec.id === "cecil" || spec.id === "dark") && d > 2) {
+            for (const s of [0, 1]) {
+              const px = x - vx * s,
+                pz = z - vz * s;
+              puff(px, 1, pz, 2.76, 0.8, s ? "#201934" : spec.tint);
+              halo(px, 1, pz, 0.99, spec.tint, 2, Math.atan2(vx, vz));
+            }
+          }
+          if (spec.flight && frame[j + 8] > 0.29 && d > 0.52) {
+            const y = spec.height * 0.66 + spec.flight * frame[j + 8],
+              vy = spec.flight * (frame[j + 8] - prev[j + 8]);
+            for (const side of [-0.22, 0.22]) {
+              streak(
+                x - vx * 0.71 + (side * vz) / d,
+                y - vy * 0.71,
+                z - vz * 0.71 - (side * vx) / d,
+                vx,
+                vy,
+                vz,
+                d * 0.91,
+                0.022,
+                spec.tint,
+                1.94,
+              );
+            }
+            return;
+          }
+        }
         if (walk > 0 && frame[i * stride + 4] < t - 0.28) {
           const k = units[i].kind,
             prev = replay.frames[Math.max(0, Math.floor((t - 0.19) * hz))];
@@ -463,7 +698,7 @@ export function effects(scene: T.Scene) {
       }
       const x = frame[i * stride],
         z = frame[i * stride + 1];
-      const machine = [5, 11].includes(units[i].kind);
+      const machine = [5, 11, 29].includes(units[i].kind);
       for (let j = 0; j < 12; j++) {
         const a = i * 34.89 + j * 36.018,
           r = j * 0.067;
@@ -504,7 +739,7 @@ export function effects(scene: T.Scene) {
       if (machine) burst(x, 1, z, age, 18, "#454240", 2.62, true);
       burst(x, 0.09, z, age, 7, soil, 0.92, true);
     });
-    for (const m of [debris, trails, plume, mark]) {
+    for (const m of [debris, trails, plume, mark, rings, crystals]) {
       if (m.count > 0)
         for (const a of [m.instanceMatrix, m.instanceColor!]) {
           a.clearUpdateRanges();

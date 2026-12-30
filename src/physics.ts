@@ -23,8 +23,7 @@ const constraints = [
   [5, 6],
   [3, 4],
 ];
-export const humanoid = (k: number) =>
-  ![3, 5, 8, 9, 10, 11, 16, 17].includes(k);
+export const humanoid = (k: number) => ![3, 5, 8, 9, 10, 11, 16].includes(k);
 export function tumble(
   height: number,
   force: number,

@@ -2,7 +2,16 @@
 
 [Play War](https://war-battlefield.vercel.app/)
 
-A two-army 3D battle simulator for the browser. Send a Spartan phalanx against WWII tanks, put a dragon over a cavalry charge, or roll the dice for two surprise armies. Each side can field 100 units drawn from 17 types.
+A two-army 3D battle simulator for the browser. Send a Spartan phalanx against WWII tanks, put a dragon over a cavalry charge, or roll the dice for two surprise armies. Each side can field 100 units drawn from 37 types.
+
+## Viltrumites vs Invincible
+
+[Open the matchup](https://war-battlefield.vercel.app/?match=invincible) or click **Viltrumites vs Invincible** above Start War to load the full 10-on-10 matchup. Use **Restore armies** to recover your previous setup. To mix teams, open **Add unit**, search by name or ability, or choose either faction and click **Add full team**. Any unit can fight on either side. Rings under the fighters show team colors.
+
+- **Viltrumites** include Omni-Man, Thragg, Conquest, General Kregg, Anissa, Lucan, Thula, Vidor, Argall and Thaedus.
+- **Invincible** includes Invincible, Atom Eve, Robot, Battle Beast, The Immortal, Darkwing II, Tech Jacket, ReAniman, Cecil and Allen.
+
+Try sending Anissa after a firing line, keeping Argall close to your front rank or slowing the replay to watch The Immortal survive a fatal hit. Team assignments, powers, scale and balance are sandbox interpretations. Characters are stylized 3D adaptations.
 
 ## Play
 
@@ -46,6 +55,7 @@ Deploy the generated `dist` directory as a static site. Vercel can import the re
 - `src/battle.ts` advances targeting, movement, pair separation, weapon cooldowns, projectile travel and damage at 15 fixed simulation ticks per second. A worker computes the full timeline before playback. Elimination wins, simultaneous elimination or reaching the three-minute limit with both sides alive is a draw.
 - `src/physics.ts` computes constrained infantry falls with gravity, joint separation and ground friction at 30 Hz. Replays interpolate saved positions. Vehicles and creatures use procedural death animations.
 - `src/actors.ts` and `src/rig.ts` batch models by team and type, then animate them with vertex weights and per-instance attributes. Animation and effects run on replay time so you can inspect a paused impact from another angle.
+- `src/cast.ts` defines the two extra factions. `src/champions.ts`, `src/faces.ts` and `src/sculpt.ts` build procedural meshes. `src/championRig.ts` animates the mesh sections, capes and braid for both visible and shadow passes.
 - `src/motion.ts` uses resolved simulation ticks to time attacks, reactions, weapon poses and effects. `src/weights.ts` finds the hands in the model topology. The vertex shader solves elbow positions for the moving grips.
 - `src/effects.ts` samples projectile flights, flames, sparks and debris. `src/ribbons.ts` reconstructs the blade path at twelve points from the same transforms as the weapon.
 - `src/terrain.ts` and `src/surface.ts` layer normal maps, project rock textures and animate ground cover. Maps share combat rules. Terrain around the arena is decorative.
@@ -57,4 +67,4 @@ Units use a meter-based scale. Human height is around 1.8 m, with allowances for
 
 ## License
 
-Original code is [MIT licensed](LICENSE). See [asset credits](ASSETS.md) for the CC0 models, environment maps and material sources. Third-party libraries, icons and fonts retain their respective licenses in [the notices](public/licenses).
+Original code is [MIT licensed](LICENSE). The license excludes third-party characters and their underlying designs. See [asset credits](ASSETS.md) for the CC0 models, environment maps and material sources. Third-party libraries, icons and fonts retain their respective licenses in [the notices](public/licenses).
