@@ -7,7 +7,7 @@ import { score, clamp, ease, melee, type Strike } from "./motion";
 import { ribbons } from "./ribbons";
 const fract = (v: number) => v - Math.floor(v);
 import * as T from "three";
-import { type Replay, type Fighter, hz, stride } from "./battle.ts";
+import { type Replay, type Fighter, hz, stride, types } from "./battle.ts";
 const Y = new T.Vector3(0, 1, 0);
 export function effects(scene: T.Scene, camera: T.Camera) {
   const rings = new T.InstancedMesh(
@@ -599,6 +599,11 @@ export function effects(scene: T.Scene, camera: T.Camera) {
             );
           continue;
         }
+        if ((id === "din" || id === "boba") && !h.signature) {
+          streak(tx, ty, tz, vx, vy, vz, 0.71, 0.032, "#ff4d24", 5);
+          streak(tx, ty, tz, vx, vy, vz, 0.56, 0.016, "#ffdfaa", 6);
+          continue;
+        }
         if (id === "gambit") {
           p.position.set(tx, ty + 0.46 * Math.sin(u * 3.14), tz);
           p.scale.set(0.18, 0.026, 0.29);
@@ -742,6 +747,32 @@ export function effects(scene: T.Scene, camera: T.Camera) {
         heat,
       );
     };
+    if (id === "din") {
+      line(sx, sy, sz, tx, ty, tz, 0.014 * fade, "#b4b4b4", 0.81);
+      halo(tx, ty, tz, r * 0.63, "#c4c4bf", 0.84 * fade);
+      return;
+    }
+    if (id === "vader") {
+      for (let n = 0; n < 9; n++) {
+        const angle = n * 0.698 + age * 2.6;
+        const px = tx + Math.cos(angle) * r,
+          pz = tz + Math.sin(angle) * r;
+        puff(px, 0.16 + 0.36 * fast, 0.16 + pz, 0.34 * fast, 0.36 * fast, soil);
+        streak(
+          px,
+          ty - 1,
+          pz,
+          0,
+          1,
+          0,
+          0.63 * fade,
+          0.012,
+          "#e6a88d",
+          0.82 * fade,
+        );
+      }
+      return;
+    }
     switch (sig.art) {
       case "vortex": {
         const peak = 1 - ease(0.61, 1.18, age);
@@ -1245,6 +1276,40 @@ export function effects(scene: T.Scene, camera: T.Camera) {
         profiles[victim].armor || [1, 3, 29, 33, 55].includes(victim);
       const mechanical =
         profiles[victim].machine || [33, 46, 47].includes(victim);
+      // One dropped saber at the first crossing of the damage threshold.
+      if (victim === 83 && a.landed && h.damage && age >= 0 && age < 8) {
+        const tick = Math.round(a.contact * hz),
+          j = h.to * stride + 6;
+        if (
+          tick > 0 &&
+          replay.frames[tick - 1][j] >= types[victim].hp * 0.38 &&
+          replay.frames[tick][j] < types[victim].hp * 0.38 &&
+          sheet.incoming[h.to].find(
+            (e) => e.contact === a.contact && e.hit.damage,
+          ) === a
+        ) {
+          const fall = Math.min(0.69, age),
+            bounce = clamp((age - 0.69) / 0.38);
+          const dist = 0.46 + fall * 1.7 + bounce * 0.41;
+          const height =
+            0.054 +
+            Math.max(0, (y + 1.15 * fall) * (1 - (fall / 0.69) ** 2)) +
+            0.17 * Math.sin(Math.PI * bounce);
+          const spin = fall * 18 + bounce * 3;
+          streak(
+            x + dz * dist,
+            height,
+            z - dx * dist,
+            Math.cos(spin),
+            Math.sin(spin) * (1 - bounce),
+            Math.sin(spin),
+            0.32,
+            0.042,
+            "#525659",
+          );
+          if (age < 0.24) sparks(a, age, 14, 1.62);
+        }
+      }
       if (age > 1.93 && !fatal) {
         if (
           a.landed &&
@@ -1272,6 +1337,20 @@ export function effects(scene: T.Scene, camera: T.Camera) {
       )
         spray(a, age);
       if (age > 1.93) continue;
+      if (h.combo === "Returned bolt" && dt >= 0 && age < 0) {
+        const u = clamp(dt / Math.max(0.01, a.contact - a.release));
+        const sy = (hero(k)?.height ?? 2) * 0.67;
+        const px = h.x + (x - h.x) * u,
+          pz = h.z + (z - h.z) * u,
+          py = sy + (y - sy) * u;
+        streak(px, py, pz, x - h.x, y - sy, z - h.z, 0.77, 0.029, "#ff3e17", 5);
+        streak(px, py, pz, x - h.x, y - sy, z - h.z, 0.63, 0.012, "#fff18d", 6);
+        flash(px, py, pz, 9, 2.3);
+      }
+      if (h.event === "Deflected" && age >= 0 && age < 0.21) {
+        sparks(a, age, 18, 1.07);
+        flash(x, y, z, 13 * (1 - age / 0.21), 2.2);
+      }
       if (h.evade && age >= 0 && age < 0.32) {
         puff(
           x,
@@ -1338,6 +1417,22 @@ export function effects(scene: T.Scene, camera: T.Camera) {
       }
       if (hero(k) && !h.technique) powers(a, age, dt, replay);
       if (h.signature) signatureFx(a, age, t, frame);
+      if (
+        h.technique &&
+        (profiles[k].blade || h.combo === "Returned bolt") &&
+        (k >= 77 || victim >= 77) &&
+        age >= 0 &&
+        age < 0.34 &&
+        a.landed
+      ) {
+        const u = 1 - age / 0.34,
+          c = hero(k)?.tint ?? "#ffe692";
+        sparks(a, age, 21, 1.23);
+        flash(x, y, z, 18 * u * u, 3, true, c);
+        puff(x, y, z, 0.7 * u, 0.42, c, 2.3);
+        if (h.combo === "Boot drive") burst(x, 0.08, z, age, 8, soil, 0.84);
+        continue;
+      }
       if (h.technique && age >= 0 && age < 0.34 && a.landed) {
         const u = 1 - age / 0.34;
         sparks(a, age, 19, 1.37);
@@ -1590,6 +1685,32 @@ export function effects(scene: T.Scene, camera: T.Camera) {
             vx = x - prev[j],
             vz = z - prev[j + 1];
           const d = Math.hypot(vx, vz);
+          if (
+            (spec.id === "din" || spec.id === "boba") &&
+            frame[j + 8] > 0.16
+          ) {
+            const yaw = frame[j + 2],
+              flame = frame[j + 8] * (0.4 + 0.09 * Math.sin(t * 57 + i));
+            for (const s of [-1, 1]) {
+              const tx = x - 0.23 * Math.sin(yaw) + s * 0.12 * Math.cos(yaw);
+              const tz = z - 0.23 * Math.cos(yaw) - s * 0.12 * Math.sin(yaw);
+              const y =
+                frame[j + 9] + spec.height * 0.52 + frame[j + 8] * spec.flight;
+              streak(
+                tx,
+                y - flame * 0.5,
+                tz,
+                0,
+                -1,
+                0,
+                flame,
+                0.035,
+                "#42bafa",
+                4,
+              );
+              puff(tx, y - 0.04, tz, 0.26, 0.62, "#74c4ff", 2);
+            }
+          }
           if (
             (spec.id === "cecil" || spec.id === "dark" || spec.id === "kurt") &&
             d > 2

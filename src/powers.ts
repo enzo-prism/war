@@ -68,6 +68,113 @@ function move(
   };
 }
 const book: Record<string, Move> = {
+  vader: move(
+    "Suspension",
+    "vortex",
+    1,
+    3,
+    "Holds a target in the air. Heavy opponents resist the lift.",
+    (b) =>
+      b.heavy || b.titan || b.cyber
+        ? { slow: 0.6, power: 1.08 }
+        : { lift: 1.52, stagger: 0.94, pull: 1.7, mark: 1 },
+  ),
+  ahsoka: move(
+    "Inside blade",
+    "cut",
+    2,
+    3,
+    "The short blade catches the return while the long blade clears the line.",
+    { shield: 0.64, dash: 1.1, mark: 0.94 },
+  ),
+  maul: move(
+    "Rear ignition",
+    "cut",
+    1,
+    3,
+    "The rear emitter ignites into a sweep that creates space.",
+    { splash: 2.25, push: 1.43, power: 1.15 },
+  ),
+  din: move(
+    "Gauntlet line",
+    "net",
+    2,
+    3,
+    "The cable pulls back a light fighter or holds a flying one down.",
+    (b) => ({
+      pin: b.flyer ? 1.85 : 0.97,
+      pull: b.heavy || b.titan ? 0 : 1.85,
+    }),
+  ),
+  kenobi: move(
+    "Give ground",
+    "wave",
+    2,
+    3,
+    "Redirects a heavy swing into a two-step retreat.",
+    { push: 2.53, shield: 0.64, stagger: 0.52 },
+  ),
+  boba: move(
+    "Wrist rocket",
+    "missile",
+    2,
+    4,
+    "Jet-assisted launch with a blast that scatters tight formations.",
+    { power: 1.49, breakRadius: 2.61, splash: 2.46, dash: 1.73, push: 1.28 },
+  ),
+  grievous: move(
+    "Counter-rotating blades",
+    "cut",
+    1,
+    3,
+    "Separates the wrists, sweeping the outer pair through nearby targets.",
+    { splash: 2.46, mark: 1.4, power: 1.19 },
+  ),
+  luke: move(
+    "Stay the hand",
+    "field",
+    2,
+    3,
+    "Stops short of overextending and weakens the next reply.",
+    { weaken: 1.32, shield: 0.41 },
+  ),
+  yoda: move(
+    "Over the shoulder",
+    "wake",
+    1,
+    3,
+    "Springs across a tall guard, changing the angle on landing.",
+    (b) => ({
+      dash: 1.21,
+      power: b.heavy || b.titan ? 1.4 : 1.17,
+      shield: 0.46,
+    }),
+  ),
+  ventress: move(
+    "Closing scissors",
+    "cut",
+    2,
+    3,
+    "Both blades close on the center line and briefly trap the opponent.",
+    { pin: 0.8, stagger: 0.56, mark: 1.27 },
+  ),
+  wade: move(
+    "Delayed crosscut",
+    "cut",
+    2,
+    3,
+    "Breaks the rhythm of the first cut with a low second blade.",
+    { power: 1.29, dash: 1.16, weaken: 0.88 },
+  ),
+  slade: move(
+    "Control the exit",
+    "sight",
+    1,
+    3,
+    "A staff check denies the next approach and slows the weapon hand.",
+    { slow: 1.21, stagger: 0.63, push: 1.23 },
+  ),
+
   nolan: move(
     "Sonic boom",
     "wake",

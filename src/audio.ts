@@ -1,3 +1,4 @@
+import { footwork } from "./clash";
 import { hero } from "./cast";
 import type { PerspectiveCamera } from "three";
 import type { Fighter, Replay } from "./battle";
@@ -182,6 +183,16 @@ function playCue(
     voice(name, lvl * volume, pitch * p, pan, delay, length);
   }
   const spec = hero(k);
+  if (k >= 77 && k <= 88 && k !== 80 && k !== 82) {
+    if (windup) {
+      play("cut", 0.33, k === 77 ? 0.66 : k === 85 ? 1.54 : 1.04);
+      if (k < 87) play("flame", 0.16, 1.61, 0, 0.22);
+    } else {
+      play("steel", 0.36, k < 87 ? 1.63 : 1.08, 0, 0.34);
+      play("thud", 0.26, 0.84, 0.015);
+    }
+    return;
+  }
   if (windup && spec) {
     switch (spec.id) {
       case "clint":
@@ -238,6 +249,8 @@ function playCue(
         play("bow", 0.37, 1.41);
         play("steel", 0.15, 2.17, 0, 0.42);
         break;
+      case "din":
+      case "boba":
       case "robot":
         play("shot", 0.24, 1.73);
         play("shot", 0.19, 1.84, 0.072);
@@ -374,7 +387,13 @@ export function mix(
     const cue = e.start + (e.end - e.start) * (e.kind === "hurl" ? 0.42 : 0.65);
     if (before < cue && time >= cue)
       voice("cut", 0.34, e.kind === "riposte" ? 1.32 : 0.62);
-    if (before < e.end && time >= e.end && !e.abort && e.kind !== "riposte")
+    if (
+      before < e.end &&
+      time >= e.end &&
+      !e.abort &&
+      !footwork(e.kind) &&
+      e.kind !== "riposte"
+    )
       voice("thud", 0.63, 0.57);
   }
   for (const a of score(replay, units).events) {

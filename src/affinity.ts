@@ -8,11 +8,15 @@ export const profiles = Array.from({ length: cast.length + start }, (_, k) => {
   const cyber = faction(k) === 5,
     viltrum = faction(k) === 1 || id === "mark";
   const machine = cyber || has("5 11 robot vision");
-  const circuitry = cyber || has("5 robot vision gda tony tech");
+  const circuitry =
+    cyber || has("5 robot vision gda tony tech vader grievous din boba");
   const metal =
-    cyber || has("0 5 11 robot vision gda tony tech peter logan conquest");
+    cyber ||
+    has(
+      "0 5 11 robot vision gda tony tech peter logan conquest vader grievous boba din slade",
+    );
   const titan = viltrum || has("kal kara thor allen beast hulk diana jonn");
-  const ranged = has("2 5 6 7 11 12 clint steve bruce ollie");
+  const ranged = has("2 5 6 7 11 12 clint steve bruce ollie boba din");
   const area = !!hero(k)?.splash || has("4 5 10 11 16");
   const arcane = has("wanda diana thor shayera");
   const mind = has("jean jonn");
@@ -22,6 +26,8 @@ export const profiles = Array.from({ length: cast.length + start }, (_, k) => {
     "scott tony robot tech vision shock mega ironhide bee arcee john eve cecil gambit",
   );
   const fire = has("10 grim");
+  const saber = has("vader ahsoka maul kenobi grievous luke yoda ventress");
+  const blade = saber || has("wade slade logan 0 13 14 diana arcee thula kurt");
   const physical = !(arcane || mind || electric || sonic || energy || fire);
   const heavy = has("5 11 4 10");
   const flyer = !!hero(k)?.flight || k === 10;
@@ -29,6 +35,8 @@ export const profiles = Array.from({ length: cast.length + start }, (_, k) => {
   const fragile = has("clint ollie widow bruce 0 1 2 3 6 7 12 13 14 15 16");
   return {
     id,
+    saber,
+    blade,
     metal,
     titan,
     physical,
@@ -74,6 +82,22 @@ function pair(
     scale *= mult;
     reason = why;
   }
+  if (a.saber && b.armor && !b.titan)
+    rule(
+      y === "din" || y === "boba" ? 0.64 : 1.19,
+      y === "din" || y === "boba"
+        ? "Beskar resists a glancing blade"
+        : "A hot edge finds the armor joints",
+    );
+  if (a.saber && b.titan) rule(0.56, "Superhuman resilience limits the cut");
+  if (b.saber && a.blade && !a.saber && x !== "logan" && x !== "diana")
+    rule(0.68, "The energized guard turns a steel blade");
+  if (y === "yoda" && a.electric) rule(0.48, "Open palm dissipates the charge");
+  if (y === "kenobi" && a.blade)
+    rule(0.83, "Compact guard against sweeping cuts");
+  if (y === "ahsoka" && a.blade) dodge = 0.13;
+  if ((y === "din" || y === "boba") && a.ranged)
+    rule(0.68, "An angled pauldron covers the opening");
   if (a.cyber && y === "hulk") rule(0.68, "Enraged Hulk absorbs weapon fire");
   if (a.cyber && y === "tony" && !a.electric)
     rule(0.63, "Suit countermeasures disrupt a weapons lock");

@@ -2,6 +2,7 @@ import { torso, fist as drawFist } from "./anatomy";
 import { Form, type Point } from "./sculpt";
 import { face } from "./faces";
 import { hero } from "./cast";
+import { uniforms, cyborg, costume } from "./duelists";
 import { mech } from "./mech";
 const K = "101221",
   B = "1d356d",
@@ -75,6 +76,7 @@ export class Gear extends Form {
 }
 // Torso, shorts, boots, gloves, belt, skin, hair and mantle.
 const kit: Record<string, string[]> = {
+  ...uniforms,
   logan: [Y, B, B, B, R, F, K],
   scott: [B, Y, Y, Y, Y, F, "864632"],
   storm: [W, W, W, W, G, "75422e", W, W],
@@ -109,10 +111,13 @@ const kit: Record<string, string[]> = {
 export function atlasModel(k: number, distant = false) {
   const g = new Gear(distant);
   const { id, build: b } = hero(k)!;
+  if (id === "grievous") return cyborg(g, b);
   if (k >= 57 && k <= 66) return mech(g, id, b);
   const [body, short, boot, glove, belt, skin, hair, cape] = kit[id];
   const is = (s: string) => s.split(" ").includes(id);
-  const slim = is("rogue wanda jean storm widow shayera diana kara");
+  const slim = is(
+    "rogue wanda jean storm widow shayera diana kara ahsoka ventress",
+  );
   const giant = is("hank hulk"),
     bare = is("logan thor diana clint hulk arthur shayera kara"),
     bow = is("clint ollie");
@@ -150,7 +155,11 @@ export function atlasModel(k: number, distant = false) {
     [1.057, m + 0.021, 0.15],
   ]);
   g.rod(
-    is("spidey panther flash tony bruce steve scott") ? body : skin,
+    is(
+      "spidey panther flash tony bruce steve scott vader maul luke ventress ahsoka kenobi wade slade",
+    )
+      ? body
+      : skin,
     [0, 1.56, 0],
     [0, 1.746, 0],
     0.097 * b,
@@ -346,6 +355,10 @@ export function atlasModel(k: number, distant = false) {
     g.egg(boot, l, 0.073, 0.065, 0.083 * b, 0.074, giant ? 0.189 : 0.149);
     if (!giant)
       g.rod(boot, [l, 0.425, 0], [l, 0.481, 0], 0.09 * b, 0.095 * b, 14);
+  }
+  if (uniforms[id]) {
+    costume(g, id, b);
+    return g.finish();
   }
   insignia(g, id, b, w, body);
   head(g, id, skin, hair, slim);

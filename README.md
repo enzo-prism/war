@@ -2,7 +2,18 @@
 
 [Play War](https://war-battlefield.vercel.app/)
 
-A two-army 3D battle simulator for the browser. Send a Spartan phalanx against WWII tanks, put a dragon over a cavalry charge, or roll the dice for two surprise armies. Each side can field 100 units drawn from 77 types.
+A two-army 3D battle simulator for the browser. Send a Spartan phalanx against WWII tanks, put a dragon over a cavalry charge, or roll the dice for two surprise armies. Each side can field 100 units drawn from 89 types.
+
+## Blade duels
+
+[Star Wars vs Avengers](https://war-battlefield.vercel.app/?match=galaxy&map=jungle&seed=2223) brings all ten new Star Wars fighters into one match. [Deadpool vs Deathstroke](https://war-battlefield.vercel.app/?match=mercenaries&map=snow&seed=2223) pairs the two Mercenaries. Choose either preset in **Matchups**, or select the new groups under **Add unit**.
+
+- [Yoda vs General Grievous](https://war-battlefield.vercel.app/?duel=yoda,grievous&map=jungle&seed=2223) starts with Grievous separating his arms. Scrub to 3.9 seconds to see Yoda vault over his guard.
+- [Ahsoka vs Ventress](https://war-battlefield.vercel.app/?duel=ahsoka,ventress&map=snow&seed=2223) opens with a scissor guard. Watch the two different blade lengths.
+- [Darth Vader vs Boba Fett](https://war-battlefield.vercel.app/?duel=vader,boba&map=desert&seed=2223) shows the difference between reflected blaster fire and a wrist rocket.
+- [Wolverine vs Deadpool](https://war-battlefield.vercel.app/?duel=logan,wade&map=snow&seed=2223) opens with a katana caught on raised claws. Watch Wade draw the second sword, then Logan turn the next bind.
+
+Use **V** to see the tracked fighter’s current state and **C** to return to the cinematic camera.
 
 ## Watch a tower fall
 
@@ -85,11 +96,11 @@ Deploy the generated `dist` directory as a static site. Vercel can import the re
 
 - `src/battle.ts` advances targeting, movement, pair separation, weapon cooldowns, projectile travel and damage at 15 fixed simulation ticks per second. A worker computes the full timeline before playback. Elimination wins, simultaneous elimination or reaching the three-minute limit with both sides alive is a draw.
 - `src/physics.ts` computes eleven-point humanoid falls with gravity, joint separation and ground friction at 30 Hz. Replays interpolate saved positions. Vehicles and creatures use procedural death animations.
-- `src/clash.ts` coordinates grabs, throws, reversals, aerial takedowns and counters. `src/powers.ts` defines 60 additional signature attacks and their target-dependent effects.
+- `src/clash.ts` coordinates grabs, throws, reversals, aerial takedowns and counters. `src/powers.ts` defines 72 additional signature attacks and their target-dependent effects.
 - `src/destruction.ts` schedules shock propagation and secondary failures. `src/ruins.ts` builds structures from separate pieces. `src/fracture.ts` precomputes 24 Hz fragment motion with angular velocity, mass-weighted collisions and ground friction. `src/ground.ts` updates only the affected regions of the ground mesh.
 - `src/actors.ts` and `src/rig.ts` batch models by team and type, then animate them with vertex weights and per-instance attributes. Animation and effects run on replay time so you can inspect a paused impact from another angle.
-- `src/cast.ts` defines the six extra factions. `src/affinity.ts` calculates pair interactions. `src/atlasModels.ts` and `src/mech.ts` build the four newest teams. `src/champions.ts`, `src/faces.ts` and `src/sculpt.ts` build procedural meshes. `src/championRig.ts` animates the mesh sections, capes and braid for both visible and shadow passes. `src/cloth.ts` samples recent motion for delayed fabric response. Distant champions use reduced meshes.
-- `src/choreography.ts` samples mirrored arm, torso, gaze and leg tracks for both roles in twelve exchanges. `src/damage.ts` reconstructs the last eight surface impacts and four accumulated injury weights per fighter on seek. `src/scars.ts` shades the marks in bind space. Hit locations are estimates based on attack type and direction. The models and key poses are artistic interpretations.
+- `src/cast.ts` defines eight extra groups. `src/affinity.ts` calculates pair interactions. `src/atlasModels.ts` and `src/mech.ts` build the original four atlas teams. `src/duelists.ts` and `src/weaponState.ts` add the Star Wars and Mercenaries models, weapon states and close-up readouts. `src/champions.ts`, `src/faces.ts` and `src/sculpt.ts` build procedural meshes. `src/championRig.ts` animates the mesh sections, capes and braid for both visible and shadow passes. `src/cloth.ts` samples recent motion for delayed fabric response. Distant champions use reduced meshes.
+- `src/choreography.ts` samples mirrored arm, torso, gaze and leg tracks for both roles in eighteen exchanges. `src/damage.ts` reconstructs the last eight surface impacts and four accumulated injury weights per fighter on seek. `src/scars.ts` shades the marks in bind space. Hit locations are estimates based on attack type and direction. The models and key poses are artistic interpretations.
 - `src/motion.ts` uses resolved simulation ticks to time attacks, reactions, weapon poses and effects. `src/weights.ts` finds the hands in the model topology. The vertex shader solves elbow positions for the moving grips.
 - `src/effects.ts` samples projectile flights, flames, sparks and debris. `src/ribbons.ts` reconstructs the blade path at twelve points from the same transforms as the weapon.
 - `src/terrain.ts` and `src/surface.ts` layer normal maps, project rock textures and animate ground cover. Maps share combat rules. Terrain around the arena is decorative.

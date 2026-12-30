@@ -51,6 +51,12 @@ export type Wreck = {
 };
 export type Dent = { time: number; x: number; z: number; r: number };
 export type Move =
+  | "draw"
+  | "wheel"
+  | "bind"
+  | "scissors"
+  | "vault"
+  | "yield"
   | "catch"
   | "rush"
   | "flurry"
@@ -64,6 +70,12 @@ export type Move =
   | "riposte"
   | "reversal";
 export const labels = {
+  draw: "Broken cadence",
+  wheel: "Step-through kick",
+  bind: "Turn the bind",
+  scissors: "Scissor guard",
+  vault: "Above the guard",
+  yield: "Yield & redirect",
   catch: "Catch the return",
   rush: "Forearm rush",
   flurry: "Sky barrage",
@@ -124,6 +136,8 @@ const duelist = new Set(
 export function parry(k: number, source: number) {
   const a = profiles[k],
     b = profiles[source];
+  if (a.blade && b.blade && (k >= 77 || source >= 77))
+    return a.id === "kenobi" ? 0.37 : 0.22;
   if (
     !duelist.has(a.id) ||
     b.sonic ||
@@ -140,6 +154,14 @@ export function parry(k: number, source: number) {
 export function grapple(a: Body, b: Body) {
   const p = a.profile,
     q = b.profile;
+  if (
+    p.blade &&
+    q.blade &&
+    (a.kind >= 77 || b.kind >= 77) &&
+    a.stat.range < 5 &&
+    b.stat.range < 5
+  )
+    return true;
   if (
     a.stat.range >= 5 ||
     !(p.titan || canGrab.has(p.id)) ||
@@ -169,6 +191,7 @@ export function plan(
   round: number,
   roll: number,
   counter: boolean,
+  previous?: Move,
 ): Exchange {
   const angle = Math.atan2(b.x - a.x, b.z - a.z);
   const bothFly = a.profile.flyer && b.profile.flyer;
@@ -205,6 +228,32 @@ export function plan(
       kind = "sweep";
     else if (peer && kind === "dive" && bothFly && roll > 0.5) kind = "flurry";
     else if (peer && kind === "hurl" && roll < 0.5) kind = "sweep";
+  }
+  if (a.profile.blade && b.profile.blade && (a.kind >= 77 || b.kind >= 77)) {
+    kind =
+      id === "wade"
+        ? "draw"
+        : id === "maul"
+          ? "wheel"
+          : id === "yoda"
+            ? "vault"
+            : id === "kenobi" || id === "slade"
+              ? "yield"
+              : ["ventress", "ahsoka", "grievous"].includes(id)
+                ? "scissors"
+                : "bind";
+    // Change the exchange after a successful read instead of looping a bind.
+    if (previous === kind)
+      kind =
+        kind === "bind"
+          ? roll < 0.5
+            ? "yield"
+            : "wheel"
+          : kind === "vault"
+            ? "riposte"
+            : "bind";
+    if (id === "logan" && b.profile.id === "wade" && previous !== "bind")
+      kind = "bind";
   }
   const hand = roll < 0.5 ? -1 : 1;
   const reach = Math.max(0.74, a.stat.r * 0.96 + b.stat.r * 0.79);
@@ -255,6 +304,12 @@ export function plan(
   };
 }
 export const lengths: Record<Move, number> = {
+  draw: 25,
+  wheel: 24,
+  bind: 21,
+  scissors: 24,
+  vault: 22,
+  yield: 25,
   dive: 27,
   reversal: 27,
   slam: 16,
@@ -269,6 +324,12 @@ export const lengths: Record<Move, number> = {
   sweep: 22,
 };
 const releases: Record<Move, number> = {
+  draw: 0.78,
+  wheel: 0.7,
+  bind: 0.72,
+  scissors: 0.72,
+  vault: 0.75,
+  yield: 0.76,
   dive: 0.71,
   reversal: 0.71,
   slam: 0.58,
@@ -286,7 +347,39 @@ export const airborne = (kind: Move) =>
   ["dive", "reversal", "flurry", "rush", "catch"].includes(kind);
 export const releaseAt = (kind: Move) => releases[kind];
 type Beat = { tick: number; mult: number; reverse?: boolean; name: string };
+export const footwork = (kind: Move) =>
+  kind === "wheel" ||
+  kind === "draw" ||
+  kind === "bind" ||
+  kind === "scissors" ||
+  kind === "vault" ||
+  kind === "yield";
 export const beats: Partial<Record<Move, Beat[]>> = {
+  draw: [
+    { tick: 6, mult: 0.12, reverse: true, name: "Flat catch" },
+    { tick: 19, mult: 0.44, name: "Low crosscut" },
+  ],
+  wheel: [
+    { tick: 5, mult: 0.15, name: "High guard" },
+    { tick: 16, mult: 0.43, name: "Boot drive" },
+  ],
+  bind: [
+    { tick: 6, mult: 0.11, reverse: true, name: "High bind" },
+    { tick: 15, mult: 0.33, name: "Wrist turn" },
+  ],
+  scissors: [
+    { tick: 8, mult: 0.18, name: "Blade trap" },
+    { tick: 17, mult: 0.4, name: "Split cut" },
+  ],
+  vault: [
+    { tick: 10, mult: 0.26, name: "High pass" },
+    { tick: 16, mult: 0.36, name: "Shoulder cut" },
+  ],
+  yield: [
+    { tick: 7, mult: 0.09, reverse: true, name: "Guard check" },
+    { tick: 18, mult: 0.34, name: "Inside redirect" },
+  ],
+
   catch: [
     { tick: 13, mult: 0.21, name: "Shoulder catch" },
     { tick: 19, mult: 0.26, name: "Slingshot" },
@@ -322,6 +415,70 @@ export const beats: Partial<Record<Move, Beat[]>> = {
 export function stage(e: Exchange, t: number) {
   const p = clamp((t - e.start) / (e.end - e.start)),
     r = releaseAt(e.kind);
+  // A bind keeps boots planted, unlike the ballistic trajectory of a throw.
+  if (footwork(e.kind)) {
+    const lock = smooth(p / 0.22),
+      go = smooth((p - r) / (1 - r)),
+      s = e.hand;
+    const dx = Math.sin(e.angle),
+      dz = Math.cos(e.angle);
+    const gap = Math.max(1.28, e.reach + 0.59);
+    const hop = Math.sin(Math.PI * clamp((p - 0.13) / 0.7));
+    const half = smooth((p - 0.22) / 0.53) * Math.PI;
+    const back =
+      smooth(p / 0.22) * 0.36 +
+      smooth((p - 0.27) / 0.21) * 0.41 +
+      smooth((p - 0.53) / 0.15) * 0.34;
+    let x = 0,
+      z = 0,
+      y = 0,
+      v = gap;
+    switch (e.kind) {
+      case "draw":
+        x = s * 0.56 * smooth((p - 0.48) / 0.33);
+        z = 0.37 * hop;
+        v += 0.57 * go;
+        break;
+      case "wheel":
+        x = s * 0.28 * Math.sin(Math.PI * p);
+        z = 0.42 * hop;
+        y = 0.18 * hop;
+        v += 1.5 * go;
+        break;
+      case "bind":
+        x = s * 0.48 * smooth((p - 0.34) / 0.4);
+        z = 0.28 * Math.sin(Math.PI * p);
+        v += 0.74 * go;
+        break;
+      case "scissors":
+        x = s * 0.43 * Math.sin(p * 2 * Math.PI);
+        z = 0.19 * hop;
+        v += 1.06 * go;
+        break;
+      case "yield":
+        z = -back + 0.51 * smooth((p - 0.61) / 0.17);
+        x = s * 0.6 * smooth((p - 0.52) / 0.25);
+        v += -back + 0.42 * smooth((p - 0.6) / 0.2) + 1.65 * go;
+        break;
+      case "vault":
+        z = gap * (1 - Math.cos(half));
+        x = s * Math.sin(half) * 0.84;
+        y = 2.02 * hop;
+        v -= 0.62 * go;
+        break;
+    }
+    return {
+      p,
+      letGo: go,
+      lock,
+      ax: e.ax + dx * z + dz * x,
+      az: e.az + dz * z - dx * x,
+      bx: lerp(e.bx, e.ax + dx * v, lock),
+      bz: lerp(e.bz, e.az + dz * v, lock),
+      ay: y + e.ay * (1 - lock),
+      by: e.by * (1 - lock),
+    };
+  }
   const wind = smooth(p / r),
     letGo = clamp((p - r) / (1 - r));
   const air = airborne(e.kind);

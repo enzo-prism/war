@@ -40,6 +40,8 @@ export function championRig(
     float hand=mod(section.x,2.)==0.?-1.:1.;
     float fall=action.w,age=action.x;
     float alt=clamp(-age,0.,1.);
+    bool innerArm=part>=14&&part<=17;
+    if(innerArm)part-=12;
     if(part>=20){
      if(part>=26){
        float axle=actor==57?(part==26?.477:part==27?-.433:-.768):(part==26?.564:-.559);
@@ -68,7 +70,7 @@ export function championRig(
      return p*mix(1.,h*.5,loc);
     }
     bool robot=actor>=57&&actor<=66;
-    bool ranged=actor==28||actor==29||actor==33||actor==35||actor==38||actor==39||actor==40||actor==42||actor==45||actor==47||actor==48||(actor>=52&&actor<=56)||(robot&&actor!=60&&actor!=57)||actor==68||actor==71||actor==73||actor==75;
+    bool ranged=actor==80||actor==82||actor==28||actor==29||actor==33||actor==35||actor==38||actor==39||actor==40||actor==42||actor==45||actor==47||actor==48||(actor>=52&&actor<=56)||(robot&&actor!=60&&actor!=57)||actor==68||actor==71||actor==73||actor==75;
     bool bow=actor==53||actor==75;
     bool spell=actor==39||actor==40||actor==45||actor==54||actor==71||actor==73;
     bool beast=actor==44||actor==50||actor==60;
@@ -80,6 +82,18 @@ export function championRig(
     vec4 rear=texelFetch(incidents,ivec2(10,row),0);
     vec4 core=texelFetch(incidents,ivec2(11,row),0);
     float blend=rear.w;
+    vec4 mode=actor>=77?texelFetch(incidents,ivec2(12,row),0):vec4(0.);
+    bool failed=actor==83&&innerArm&&hand>0.&&hurt>.62;
+    if(part==18){
+      float skirt=1.-smoothstep(.22,1.04,position.y);
+      p.z+=loc*skirt*(.066*sin(walk*1.6+position.x*7.)*run-.19*run-.13*attack);
+      p.x+=loc*skirt*(.027*sin(3.7*clock+position.z*6.)+.107*side*follow);
+    }
+    if(actor==87&&detail.x==14.)p*=1.-loc*step(.49,mode.y);
+    if(actor==82&&detail.x==13.){
+      vec2 sight=vec2(1.867,0.)*loc;
+      p.yz=spin(1.39*clamp(wind+attack+.26*follow,0.,1.))*(p.yz-sight)+sight;
+    }
     float breath=sin(clock*(3.+2.*hurt)+action.y*1.37);
     if(part==0){
       float ribs=smoothstep(1.08,1.41,position.y)*(1.-smoothstep(1.5,1.64,position.y));
@@ -230,6 +244,46 @@ export function championRig(
         fan+=.51*attack;
         shoulder+=.53*follow;
       }
+      if(actor>=77){
+        bool primaryHand=hand<0.;
+        float f=step(0.,side*hand);
+        float strike=wind*.5-attack*1.06+follow*.58;
+        float delay=1.-smoothstep(.02,.96,wind);
+        shoulder=-.31+.12*stepCycle*hand+.037*breath;
+        bend=-.61+.06*idle;
+        fan=.22;
+        if(actor==77){
+          shoulder+=primaryHand?strike:-1.17*mode.w;
+          bend+=primaryHand?-.76*wind+.46*attack:.48*mode.w;
+          fan+=primaryHand?.67*wind-.33*attack:-.39*mode.w;
+          if(hurt>.72){shoulder+=.28*hand;bend-=.22*breath;}
+        }else if(actor==80||actor==82){
+          float ready=clamp(wind+attack+follow+.39*air,0.,1.);
+          if(primaryHand){shoulder-=.98*ready;bend+=.43*ready-.37*follow;fan-=.44*ready;}
+          else{shoulder-=mode.w*1.04;bend+=.47*mode.w;fan+=.52*air-.61*mode.w;}
+        }else if(actor==83){
+          float spread=mode.y;
+          shoulder+=strike*.65-spread*(innerArm?-.29:.93);
+          fan+=spread*(innerArm?.37:1.04)-.39*attack;
+          bend+=.39*spread;
+          if(failed){shoulder=.33;fan=.07;bend=-.16;}
+        }else if(actor==78||actor==86||actor==87){
+          float beat=actor==87&&primaryHand?delay:1.;
+          shoulder+=mix(-.58*wind+.31*follow,strike*beat,f)-.64*mode.w;
+          bend+=mix(-.68*attack,.52*attack-.63*wind,f);
+          fan+=(actor==86?.62:.11)+.63*wind-.6*attack+.54*follow;
+        }else if(primaryHand){
+          shoulder+=strike-(actor==81?.42:.11);
+          fan+=.6*wind-.49*attack;
+          bend+=.39*attack-.79*wind;
+          if(actor==79||actor==88)fan-=.44;
+        }else{
+          shoulder-=actor==81?.65+.56*mode.w:.36*attack;
+          fan+=.42*wind;
+          bend-=.52*wind;
+        }
+        if(primaryHand&&mode.z>0.){shoulder=mix(shoulder,-1.05,mode.z);bend=mix(bend,-.44,mode.z);fan=mix(fan,-.37,mode.z);}
+      }
       if(gesture.w>0.){
         shoulder=mix(shoulder,-.85,gesture.w);
         bend=mix(bend,-1.89,gesture.w);
@@ -249,7 +303,43 @@ export function championRig(
       shoulder=mix(shoulder,pose.x,blend);
       bend=mix(bend,pose.y,blend);
       fan=mix(fan,pose.z,blend);
+      if(innerArm){
+        fan-=.13*mode.y;shoulder+=mode.y*(.71+.24*hand);bend-=.53*mode.y;
+      }
+      if(actor==87&&hand>0.&&mode.y<1.){
+        float reach=sin(mode.y*3.14159);
+        shoulder=mix(shoulder,-2.91,reach);bend=mix(bend,-1.51,reach);fan=mix(fan,-.19,reach);
+      }
       vec3 origin=loc*vec3(.304*b*hand,1.51,0.);
+      if(actor>=77&&part>=4&&detail.x>=10.){
+        vec3 gripPoint=loc*vec3(hand*.304*b,.833,0.);
+        p-=gripPoint;
+        if(detail.x==11.||detail.x==12.){
+          float on=mode.x*(detail.x==12.||innerArm?mode.y:1.);
+          float baseZ=loc*(actor==79?.255:.142)*(detail.x==12.?-1.:1.);
+          p.z=baseZ+(p.z-baseZ)*mix(1.,on,loc);
+          p.xy*=mix(1.,on,loc);
+        }
+        float cut=attack+.55*follow;
+        float wrist=-.11+.84*cut-.28*wind+.21*idle;
+        float sweepAngle=hand*(.41+.67*wind-.81*attack-.53*follow);
+        if(actor==79||actor==88){
+          wrist=.94+.96*wind-.69*attack+.8*follow;
+          sweepAngle=-1.06+.54*wind+1.88*attack;
+        }
+        if(actor==83){
+          wrist+=hand*(innerArm?-1.:1.)*mode.y*(mod(clock,6.2831853)*8.);
+          sweepAngle=hand*.73;
+        }
+        if(actor==78&&hand>0.)wrist+=2.83*(1.-smoothstep(.25,.91,attack+blend));
+        if(actor==80||actor==82){wrist=0.;sweepAngle=0.;}
+        if(actor==87&&hand<0.)wrist+=.74*wind-.63*follow;
+        if(blend>0.){wrist=mix(wrist,clamp(-shoulder-bend-.8,-.39,1.97)+(innerArm?.86:0.),blend);sweepAngle=mix(sweepAngle,hand*(innerArm?.72:-.39),blend);}
+        p.yz=spin(wrist)*p.yz;
+        p.xz=spin(sweepAngle)*p.xz;
+        if(failed||(actor==87&&hand>0.&&mode.y<.49))p*=1.-loc;
+        p+=gripPoint;
+      }
       p-=origin;
       if(part>=4){
        p.y+=.32*loc;
@@ -260,6 +350,7 @@ export function championRig(
       p.yz=spin(shoulder)*p.yz;
       p.xz=spin(hand*((arm*.43+cock*.18)*(1.-grasp)+.081*grasp))*p.xz;
       p+=origin;
+      if(innerArm)p.y-=.14*mode.y*loc;
     }
     if(part>=6&&part<=9){
      p.y-=loc*.943;
@@ -296,6 +387,7 @@ export function championRig(
     if(age>0.&&action.y<0.){
       vec3 hip=joint(0).xyz,chest=joint(1).xyz;
       vec3 rest=mix(normal,position*.5,loc);
+      if(actor>=77&&detail.x>=10.&&detail.x<=12.)rest=mix(rest,vec3(hand*.152*b,.416,0.)*loc,loc*smoothstep(0.,.13,age));
       vec3 fallen=hip*loc+orient(rest-loc*vec3(0.,.462,0.),vec3(0.,1.,0.),chest-hip);
       if(part==1||part==11)fallen=loc*joint(2).xyz+orient(rest-loc*vec3(0.,.93,0.),vec3(0.,1.,0.),joint(2).xyz-chest);
       if(part>=2&&part<=9){
@@ -426,6 +518,11 @@ export function championRig(
        roughnessFactor=clamp(roughnessFactor+soot*.19-splash*.39,.16,.93);
        if(mechanical)totalEmissiveRadiance+=vec3(1.8,.12,.01)*scars*smoothstep(.65,1.,wear);
      }
+     if(patina.z>=77.&&(skinUV.x==11.||skinUV.x==12.)){
+       float edge=abs(dot(normalize(vNormal),normalize(vViewPosition)));
+       totalEmissiveRadiance+=vColor.rgb*4.6+vec3(.77)*smoothstep(.82,1.,edge);
+     }
+     if(patina.z==77.&&patina.x==2.&&wear>.72)diffuseColor.rgb*=.22+.78*step(.12,sin(239.*wear+53.*fiber.x));
      totalEmissiveRadiance+=diffuseColor.rgb*(.018+step(abs(patina.x-2.),.25)*1.87);
    `,
         )

@@ -1,9 +1,10 @@
+import { weaponState } from "./weaponState";
 import { sampleFight } from "./choreography";
 import { injuries, record, width } from "./damage";
 import { preparePortraits } from "./portrait";
 import { drape } from "./cloth";
 import { ground } from "./ground";
-import { stage, airborne, beats } from "./clash";
+import { stage, airborne, beats, footwork } from "./clash";
 import { hero } from "./cast";
 import { champion } from "./champions";
 import { championRig } from "./championRig";
@@ -157,7 +158,7 @@ export function stance(
     collapse * (machine ? 0.22 : 1.09);
   const lateral =
     (dodge ? reaction * (i % 2 ? 0.36 : -0.36) : 0) +
-    ([32, 24, 43, 51, 56, 58, 68, 70].includes(k)
+    ([32, 24, 43, 51, 56, 58, 68, 70, 78, 79, 86, 87].includes(k)
       ? 0.31
       : k === 14
         ? 0.36
@@ -249,6 +250,21 @@ export function stance(
   const pair = sheet?.pairs[i].find(
     (e) => e.start <= time && time < (e.abort ?? e.end + 0.29),
   );
+  if (!dead && !pair && k >= 77) {
+    const cast = active?.hit.signature ? attack : 0;
+    if (k === 85) base.position.y += 0.83 * attack + 0.22 * wind;
+    if (k === 80 || k === 82)
+      base.position.y += cast * (k === 80 ? 0.61 : 0.87);
+    if (k === 81)
+      base.position.addScaledVector(
+        new T.Vector3(Math.sin(yaw), 0, Math.cos(yaw)),
+        -0.32 * wind,
+      );
+    if (k === 87) base.rotation.z += 0.29 * wind - 0.37 * attack;
+    if (k === 79 || k === 78)
+      base.rotation.y += facing * (0.53 * wind - 0.54 * attack);
+    if (k === 77) base.rotation.x += 0.07 * Math.max(0, 1 - read(6, 541) / 541);
+  }
   if (pair && !dead) {
     const { p, lock, letGo } = stage(pair, time);
     const fade = 1 - ease(pair.end + 0.035, pair.end + 0.29, time);
@@ -261,7 +277,28 @@ export function stance(
     const swing = Math.sin(p * Math.PI);
     const drop = ease(0, 0.31, letGo) * (1 - ease(0.69, 1, letGo));
     const punch = air ? ease(0.36, 0.52, p) * (1 - ease(0.54, 0.65, p)) : 0;
-    if (slip) {
+    if (footwork(pair.kind)) {
+      const duck =
+        (pair.kind === "draw" && carrier) || (pair.kind === "bind" && k === 87)
+          ? 0.245 * ease(0.26, 0.59, p) * (1 - ease(0.74, 1, p))
+          : 0;
+      const spin =
+        carrier && pair.kind === "vault" ? Math.PI * 2 * ease(0.19, 0.8, p) : 0;
+      base.rotation.set(
+        base.rotation.x * (1 - lock * fade) + spin,
+        yaw,
+        pair.hand * (carrier ? -0.16 : 0.21) * swing,
+        "YXZ",
+      );
+      const centre = new T.Vector3(0, height * 0.52, 0);
+      const offset = centre
+        .clone()
+        .sub(centre.applyQuaternion(base.quaternion));
+      base.position.lerp(
+        new T.Vector3(x, extra - 0.07 * swing - duck, z).add(offset),
+        lock * fade,
+      );
+    } else if (slip) {
       brace = carrier ? ease(0, 0.28, p) * (1 - ease(0.55, 0.88, p)) : 0;
       base.rotation.z += pair.hand * (carrier ? -0.59 : 0.24) * swing;
       base.rotation.x += (carrier ? 0.39 : 0.27) * swing;
@@ -576,6 +613,18 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
           for (const [j, i] of ids.entries()) {
             const off = j * width * 4;
             record(scars[i], time, data, off);
+            if (k >= 77 && replay)
+              weaponState(
+                k,
+                i,
+                time,
+                replay,
+                sheet,
+                replay.frames[Math.floor(time * hz)][i * stride + 6] /
+                  types[k].hp,
+                data,
+                off + 48,
+              );
             const e = sheet.pairs[i].find(
               (p) => p.start <= time && time < (p.abort ?? p.end + 0.19),
             );
@@ -591,7 +640,14 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
               );
             }
           }
-        else data.fill(0);
+        else {
+          data.fill(0);
+          if (k >= 77)
+            for (let q = 0; q < ids.length; q++) {
+              data[q * width * 4 + 48] = 1;
+              data[q * width * 4 + 49] = 1;
+            }
+        }
         incidents.needsUpdate = true;
       }
       const parts = [body, horse, driver, gear];

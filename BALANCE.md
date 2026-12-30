@@ -10,9 +10,9 @@ A unit chooses a target using distance and role, moves into reach and commits to
 
 ## Momentum and destruction
 
-The 60 named fighters have individual signature schedules on top of their standard attacks. Spider-Man pulls light opponents in and pulls himself toward heavy ones. Magneto can suspend metal. Storm can lift several opponents, and Hulk’s thunderclap can shatter nearby cover. These are playable interpretations of familiar powers. The game combines versions and chooses specific effects, timing and reach for this arena.
+The 72 named fighters have individual signature schedules on top of their standard attacks. Spider-Man pulls light opponents in and pulls himself toward heavy ones. Magneto can suspend metal. Storm can lift several opponents, and Hulk’s thunderclap can shatter nearby cover. These are playable interpretations of familiar powers. The game combines versions and chooses specific effects, timing and reach for this arena.
 
-Seven exchanges distribute damage across individual contacts before the landing. The five-hit sky barrage includes a return hook by the defender. The inside counter lets the defender land a jaw hook first. A knockout interrupts any remaining hits. The simulation chooses moves using the participants’ abilities, relative size, distance, previous exchanges and the battle seed. Surface injuries change the pose and appearance without charging a second damage penalty.
+Thirteen exchanges distribute damage across individual contacts before the landing. The five-hit sky barrage includes a return hook by the defender. The inside counter lets the defender land a jaw hook first. A knockout interrupts any remaining hits. The simulation chooses moves using the participants’ abilities, relative size, distance, previous exchanges and the battle seed. Surface injuries change the pose and appearance without charging a second damage penalty.
 
 An aerial hold gives a close-range flyer a chance to answer in midair. A reversal swaps who takes the landing. A pin can interrupt a carry. Throws check the path between simulation ticks for other fighters and structures. A successful slip avoids the incoming blow before the counter lands.
 
@@ -37,9 +37,15 @@ The private user-supplied visual atlas informed costumes, equipment and movement
 - [Jazz’s light and sound display](https://mail.tfu.info/1984/Autobot/Jazz/jazz.htm), [Starscream’s null ray](https://www.transformerland.com/wiki/toy-info/transformers-g1-decepticon-jets-starscream/375/) and [Hulk’s thunderclap](https://comicbook.com/comics/news/best-hulk-smash-moments-comics/) informed the additional signatures.
 - [Skybound’s Viltrumite War](https://www.skybound.com/comic-issues/invincible/issue-74), [Amazon’s series overview](https://www.aboutamazon.com/news/entertainment/invincible-season-3-prime-video) and [Slashfilm’s comparison of Viltrumites](https://www.slashfilm.com/1813442/invincible-most-powerful-viltrumites/) informed the hierarchy. The comparison represents an interpretation. Characters with limited depicted combat, including Argall, have more speculative abilities.
 
+## Blade duels
+
+An eligible blade fighter can enter a paired exchange with another armed duelist. Each participant remembers the last bind, so a repeat can turn into a different response. A fighter can use a second blade, change distance, kick, vault or turn the opponent’s weapon aside. These are authored exchanges. The simulation resolves the hits on specified ticks and checks interruptions. The sword meshes themselves do not decide collisions.
+
+The new group uses one equipment era per fighter. Ahsoka carries unequal white blades, Luke has a green blade and black clothing, and Ventress uses the paired red hilts. Din and Boba use blasters and jetpacks. Saber users can turn aside individual bolts when their guard is available. Grievous scatters the shot while the other duelists can return it. Rockets and cables bypass this defense. Below 38% health, Grievous loses a weapon and needs longer between attacks. Below 28%, Vader’s chest controls falter and his attacks slow. Deadpool heals from a finite reserve.
+
 ## Reproduce the trials
 
-Run with Node 24. The first command simulates all six presets over the same 100 seeds each. The second and third accept any faction or unit and an optional number of trials. Use `unit=Invincible` for Mark alone since the team shares that name.
+Run with Node 24. The first command simulates all seven full-team presets over the same 100 seeds each. The second and third accept any faction or unit and an optional number of trials. Use `unit=Invincible` for Mark alone since the team shares that name.
 
 ```sh
 node --experimental-strip-types tools/matchups.mjs

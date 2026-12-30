@@ -4,6 +4,7 @@ import {
   district,
   beats,
   grapple,
+  footwork,
   plan,
   stage,
   parry,
@@ -341,6 +342,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
     busy: undefined as Exchange | undefined,
     respite: 0,
     grabs: 0,
+    lastDuel: undefined as Exchange["kind"] | undefined,
     dodgeReady: 0,
     champion: hero(u.kind),
     strikes: 0,
@@ -449,7 +451,9 @@ export function simulate(units: Fighter[], seed: number): Replay {
       src.grabs,
       stunt(),
       counter,
+      src.lastDuel,
     );
+    if (footwork(e.kind)) src.lastDuel = b.lastDuel = e.kind;
     if (!counter) src.grabs++;
     active.add(e);
     exchanges.push(e);
@@ -529,7 +533,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
         if (beat.reverse) contact(b, a, t, beat.mult, "strike", beat.name);
         else contact(a, b, t, beat.mult, "strike", beat.name);
       }
-      if (e.kind !== "riposte" && pose.letGo > 0) {
+      if (e.kind !== "riposte" && !footwork(e.kind) && pose.letGo > 0) {
         // Sweep the released body over the entire tick, including at
         // high launch speeds. A body can transfer momentum only once.
         const vx = victim.x - ox,
@@ -591,7 +595,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
         }
       }
       if (t >= e.end) {
-        const slip = e.kind === "riposte";
+        const slip = e.kind === "riposte" || footwork(e.kind);
         const through = wrecks.some(
           (w) => w.victim === victim.i && w.time >= e.start,
         );
@@ -667,7 +671,11 @@ export function simulate(units: Fighter[], seed: number): Replay {
         }
       }
       if (a.lift > 1.33 && !a.profile.flyer && a.stat.range < 5) continue;
-      if (key === "logan" && a.hp < a.stat.hp && a.reserve > 0) {
+      if (
+        (key === "logan" || key === "wade") &&
+        a.hp < a.stat.hp &&
+        a.reserve > 0
+      ) {
         const regen = Math.min(
           a.stat.hp - a.hp,
           a.reserve,
@@ -844,6 +852,11 @@ export function simulate(units: Fighter[], seed: number): Replay {
         a.ready =
           t +
           a.stat.period *
+            (key === "grievous" && a.hp < a.stat.hp * 0.38
+              ? 1.28
+              : key === "vader" && a.hp < a.stat.hp * 0.28
+                ? 1.19
+                : 1) *
             (0.9 + random() * 0.2) *
             (partner === "Shared targeting"
               ? 0.76
@@ -1081,6 +1094,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
       if (
         !environmental &&
         src.stat.range < 5 &&
+        hit.combo !== "Returned bolt" &&
         (deaths[src.i] < t ||
           (!special &&
             ((src.busy && src.busy.start < t) ||
@@ -1113,6 +1127,40 @@ export function simulate(units: Fighter[], seed: number): Replay {
         }
       }
       const rule = matchup(environmental ? 11 : src.kind, a.kind);
+      // Deflect individual blaster bolts only. A returned bolt is already
+      // in flight, so it can resolve after the defender moves or falls.
+      if (
+        !special &&
+        !hit.secondary &&
+        !hit.signature &&
+        a.profile.saber &&
+        !a.busy &&
+        a.snared <= t &&
+        a.dodgeReady <= t &&
+        (src.profile.id === "din" || src.profile.id === "boba") &&
+        src.hp > 0
+      ) {
+        hit.evade = true;
+        hit.damage = 0;
+        hit.applied = t;
+        hit.event = "Deflected";
+        a.dodgeReady = t + (id === "kenobi" ? 1.16 : 1.75);
+        if (id !== "grievous") {
+          const back: Hit = {
+            from: a.i,
+            to: src.i,
+            x: a.x,
+            z: a.z,
+            launch: t,
+            time: t + 0.12 + Math.sqrt(distance(a, src)) / 68,
+            technique: "counter",
+            combo: "Returned bolt",
+          };
+          hits.push(back);
+          pending.push({ hit: back, power: power * 0.71 });
+        }
+        continue;
+      }
       const canDodge =
         !special && !a.busy && a.exposed <= t && a.snared <= t && a.slow <= t;
       const freePair =

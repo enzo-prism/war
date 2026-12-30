@@ -1,5 +1,7 @@
 import { signature } from "./powers";
 import { beats, labels } from "./clash";
+import { weaponState } from "./weaponState";
+import { score } from "./motion";
 import { matchup } from "./affinity";
 import { faction, factions, hero } from "./cast";
 import "@fontsource/anton/latin-400.css";
@@ -266,24 +268,27 @@ const battles = [
   ["titans", 1, 6, 18, 67],
   ["machines", 4, 5, 50, 63],
   ["mutants", 3, 2, 45, 28],
+  ["galaxy", 7, 4, 77, 47],
+  ["mercenaries", 8, 8, 87, 88],
 ] as const;
 const deepLink = query.get("match");
-let featured = deepLink ? battles.findIndex((v) => v[0] === deepLink) : 1;
+const linked = battles.findIndex((v) => v[0] === deepLink);
+let featured = linked >= 0 ? linked : 1;
 function matchLabel(idx: number) {
   const [, l, r, a, b] = battles[idx];
   return (
     '<img alt="" src="/u' +
     a +
     '-0.webp">' +
-    factions[l] +
+    (l === 8 ? types[a].name : factions[l]) +
     " <b>VS</b> " +
-    factions[r] +
+    (r === 8 ? types[b].name : factions[r]) +
     ' <img alt="" src="/u' +
     b +
     '-1.webp">'
   );
 }
-let duel = [45, 57];
+let duel = [77, 84];
 function arena() {
   show(
     "Matchups",
@@ -339,7 +344,11 @@ function togglePreset(idx = featured, custom = false) {
     };
     if (!custom) featured = idx;
     for (const s of [0, 1]) {
-      order[s] = custom ? [duel[s]] : members(Number(battles[idx][s + 1]));
+      order[s] = custom
+        ? [duel[s]]
+        : battles[idx][0] === "mercenaries"
+          ? [Number(battles[idx][s + 3])]
+          : members(Number(battles[idx][s + 1]));
       armies[s] = types.map((_, i) => Number(order[s].includes(i)));
     }
   }
@@ -544,7 +553,7 @@ document.addEventListener("click", (e) => {
       if (replay) play(false);
       show(
         "How to play",
-        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix ${types.length} types, or roll the dice for a surprise army. Search by name or power. Select a faction to add all ten members at once. Matchups opens full-team battles or lets you compare any two opponents and load a duel. The cards show base damage before counters, buffs and dodges. Strong characters use their usual forms, without one-off power boosts. Cross-universe scaling is estimated. Restore armies brings back your earlier lineup. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press V or tap the tracked portrait for a close-up. Repeat to cycle living fighters. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Next impact (I) moves the camera to a collapse or explosion. Pause first to inspect the impact frame. C returns to the cinematic camera. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
+        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix ${types.length} types, or roll the dice for a surprise army. Search by name or power. Select a faction to add every member at once. Matchups opens full-team battles or lets you compare any two opponents and load a duel. The cards show base damage before counters, buffs and dodges. Strong characters use their usual forms, without one-off power boosts. Cross-universe scaling is estimated. Restore armies brings back your earlier lineup. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press V or tap the tracked portrait for a close-up. Repeat to cycle living fighters. In close-up, the Star Wars and Mercenary portraits show the current combat state. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Next impact (I) moves the camera to a collapse or explosion. Pause first to inspect the impact frame. C returns to the cinematic camera. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
       );
       break;
     case "close":
@@ -760,6 +769,7 @@ window.addEventListener("keydown", (e) => {
     );
   }
 });
+const readout = new Float32Array(4);
 function tick(now: number) {
   const delta = Math.min(0.18, (now - previous) / 1000);
   previous = now;
@@ -797,8 +807,18 @@ function tick(now: number) {
       $("#tracked span").textContent =
         (hp ? hp + " / " + unit.hp + " HP" : "Fallen") +
         " · " +
-        n +
-        (n === 1 ? " kill" : " kills");
+        (kind >= 77 && view.close()
+          ? weaponState(
+              kind,
+              tracked,
+              time,
+              replay,
+              score(replay, units),
+              frame[tracked * stride + 6] / unit.hp,
+              readout,
+              0,
+            )
+          : n + (n === 1 ? " kill" : " kills"));
       $<HTMLMeterElement>("#tracked meter").value = hp / unit.hp;
     }
     $("#left").textContent = String(total[0]);
@@ -852,7 +872,7 @@ const solo = query
 if (solo?.length === 2 && solo.every((i) => i >= 0)) {
   duel = solo;
   togglePreset(featured, true);
-} else if (deepLink && featured >= 0) {
+} else if (deepLink && linked >= 0) {
   togglePreset();
 } else {
   featured = 1;

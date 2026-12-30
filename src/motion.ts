@@ -76,13 +76,14 @@ export function score(replay: Replay, units: Fighter[]) {
     const prev = out[from].at(-1);
     const primary =
       hit.technique !== "environment" && prev?.hit.launch !== launch;
-    const release = melee(k)
-      ? contact
-      : launch +
-        Math.min(
-          (contact - launch) * 0.45,
-          k === 11 ? 0.47 : k === 2 ? 0.105 : k === 10 ? 0.055 : 0.019,
-        );
+    const release =
+      melee(k) && hit.combo !== "Returned bolt"
+        ? contact
+        : launch +
+          Math.min(
+            (contact - launch) * 0.45,
+            k === 11 ? 0.47 : k === 2 ? 0.105 : k === 10 ? 0.055 : 0.019,
+          );
     const x = hit.miss?.[0] ?? f[to * stride],
       z = hit.miss?.[1] ?? f[to * stride + 1];
     const rx = x - hit.x,
@@ -106,18 +107,24 @@ export function score(replay: Replay, units: Fighter[]) {
     // Share the contact point between particles, flinches and the wound map.
     const label = hit.combo ?? "";
     const region =
-      /hook|jaw|chin|Sky strike|Break hold|uppercut|cross|hammer/i.test(label)
-        ? 0
-        : /rib|drive|body|burst|launcher|slingshot/i.test(label)
-          ? 1
-          : /wrist|collar|forearm|shoulder/i.test(label) ||
-              hit.technique === "landing"
-            ? 2
-            : hit.technique === "environment"
-              ? 3
-              : [1, 0, 2, 1, 3, 0, 1, 2][
-                  (impacts[to] + from + Math.floor(contact * 3)) % 8
-                ];
+      hit.event === "Deflected" ||
+      label === "Returned bolt" ||
+      /bind|catch|guard|trap/i.test(label)
+        ? 1
+        : /hook|jaw|chin|Sky strike|Break hold|uppercut|cross|hammer/i.test(
+              label,
+            )
+          ? 0
+          : /rib|drive|body|burst|launcher|slingshot/i.test(label)
+            ? 1
+            : /wrist|collar|forearm|shoulder/i.test(label) ||
+                hit.technique === "landing"
+              ? 2
+              : hit.technique === "environment"
+                ? 3
+                : [1, 0, 2, 1, 3, 0, 1, 2][
+                    (impacts[to] + from + Math.floor(contact * 3)) % 8
+                  ];
     if (landed && hit.damage && hit.damage > 0) impacts[to]++;
     const y = target
       ? target.height * (landed ? [0.916, 0.674, 0.742, 0.361][region] : 0.66) +

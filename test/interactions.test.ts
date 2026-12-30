@@ -18,11 +18,12 @@ function battle(a: string[], b: string[], seed = 72) {
   const r = simulate(units, seed);
   return { r, units, powers: r.hits.map((h) => h.combo || h.event) };
 }
-test("each faction has ten distinct playable members and complete counter data", () => {
-  assert.equal(types.length, 77);
-  assert.equal(new Set(cast.map((s) => s.id)).size, 60);
-  assert.equal(new Set(cast.map((s) => s.skill)).size, 60);
-  for (let i = 1; i <= 6; i++)
+test("full factions and the mercenary duo have distinct playable members and complete counter data", () => {
+  assert.equal(types.length, 89);
+  assert.equal(new Set(cast.map((s) => s.id)).size, 72);
+  assert.equal(new Set(cast.map((s) => s.skill)).size, 72);
+  assert.equal(types.filter((_, k) => faction(k) === 8).length, 2);
+  for (let i = 1; i <= 7; i++)
     assert.equal(types.filter((_, k) => faction(k) === i).length, 10);
   for (let i = 0; i < types.length; i++)
     for (let j = 0; j < types.length; j++) {
@@ -95,7 +96,7 @@ test("terrain-scale formations leave room for both human and mechanical bodies",
       }
   }
 });
-test("the six preset teams are complete and use all their named fighters", () => {
+test("the seven preset teams are complete and use all their named fighters", () => {
   for (const [a, b] of [
     [1, 2],
     [3, 4],
@@ -103,6 +104,7 @@ test("the six preset teams are complete and use all their named fighters", () =>
     [1, 6],
     [4, 5],
     [3, 2],
+    [7, 4],
   ]) {
     const units = formation([
       types.map((_, k) => +(faction(k) === a)),

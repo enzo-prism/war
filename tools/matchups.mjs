@@ -53,6 +53,7 @@ else
       [1, 6],
       [4, 5],
       [3, 2],
+      [7, 4],
     ].map(([a, b]) => {
       const { combos, ...stats } = run(factions[a], factions[b]);
       return stats;

@@ -88,7 +88,7 @@ function groom(g: Form, id: string, hair: string, width: number) {
   const is = (ids: string) => ids.split(" ").includes(id);
   const long = is("eve rogue wanda jean thor arthur kara diana widow shayera");
   const high = is("mark immortal gambit hank");
-  const bald = is("lucan conquest cecil jonn");
+  const bald = is("lucan conquest cecil jonn maul ahsoka ventress");
   const crew = is("kregg thragg john");
   const w = width * 0.098;
   if (!bald && !is("masked dark magneto vision ollie")) {
@@ -149,7 +149,9 @@ function groom(g: Form, id: string, hair: string, width: number) {
     }
   }
   for (const s of [-1, 1]) {
-    if (!is("lucan jonn masked dark magneto vision ollie")) {
+    if (
+      !is("lucan jonn masked dark magneto vision ollie ventress maul ahsoka")
+    ) {
       const silver = is("nolan conquest cecil") ? "babac3" : hair;
       for (let j = 0; j < 18; j++) {
         const f = j / 17;
@@ -194,7 +196,7 @@ function groom(g: Form, id: string, hair: string, width: number) {
           j * 0.234,
         );
       }
-    if (is("nolan thragg kregg vidor conquest lucan argall thaedus")) {
+    if (is("nolan thragg kregg vidor conquest lucan argall thaedus kenobi")) {
       const pale = is("conquest argall thaedus"),
         len = id === "conquest" ? 0.087 : id === "kregg" ? 0.015 : 0.038;
       for (let j = 0; j < 23; j++) {
@@ -216,7 +218,9 @@ function groom(g: Form, id: string, hair: string, width: number) {
         );
       }
     }
-    if (is("immortal dark thaedus argall vidor hank ollie arthur logan")) {
+    if (
+      is("immortal dark thaedus argall vidor hank ollie arthur logan kenobi")
+    ) {
       for (let j = 0; j < 24; j++) {
         const f = j / 23;
         lock(
@@ -251,7 +255,7 @@ export function portrait(
   if (!m || g.distant) return false;
   const is = (ids: string) => ids.split(" ").includes(id);
   const female = is(
-    "eve thula anissa rogue wanda jean storm widow shayera diana kara",
+    "eve thula anissa rogue wanda jean storm widow shayera diana kara ahsoka ventress",
   );
   const old = is("conquest cecil argall thaedus");
   const dark = is("lucan john dark storm");
@@ -278,7 +282,7 @@ export function portrait(
   const tile = dark ? 2 : old ? 3 : female ? 1 : 0;
   const pigment = dark
     ? "ffefe7"
-    : is("hulk hank kurt jonn vision peter")
+    : is("hulk hank kurt jonn vision peter maul ahsoka ventress")
       ? skin
       : female
         ? "ffe2e4"

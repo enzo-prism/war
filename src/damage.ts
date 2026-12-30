@@ -7,7 +7,7 @@ import { score } from "./motion.ts";
 // Rebuild from the event log on seek. A dead or evading target can't pick
 // up marks from a canceled attack. A repaired fighter retains torn fabric.
 export const wounds = 8,
-  width = wounds + 4;
+  width = wounds + 5;
 type Scar = {
   x: number;
   y: number;
@@ -42,13 +42,16 @@ export function injuries(replay: Replay, units: Fighter[]) {
       hash * [0.036, 0.133, 0.085, 0.146][zone];
     const z = (front < -0.18 ? -1 : 1) * [0.116, 0.145, 0.094, 0.091][zone];
     const kind =
+      src.saber ||
       src.energy ||
       src.fire ||
       src.electric ||
       a.kind === 5 ||
       h.combo === "Fuel explosion"
         ? 2
-        : /^(0|13|14|15|logan|panther|thula|kurt|diana|arcee)$/.test(src.id)
+        : /^(0|13|14|15|wade|slade|logan|panther|thula|kurt|diana|arcee)$/.test(
+              src.id,
+            )
           ? 1
           : src.ranged
             ? 3

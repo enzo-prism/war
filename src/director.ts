@@ -1,4 +1,4 @@
-import { airborne } from "./clash.ts";
+import { airborne, footwork } from "./clash.ts";
 import { hero } from "./cast";
 import * as T from "three";
 import { type Replay, type Fighter, types, stride, hz } from "./battle";
@@ -173,6 +173,7 @@ export function direct(
       );
       const intimate = (1 - ease(0.39, 0.72, u)) * ease(-0.1, 0.14, u);
       const focus =
+        (footwork(e.kind) ? (e.kind === "vault" ? 1.37 : 0.73) : 0) +
         Math.max(
           h * (2.27 - 0.52 * intimate),
           4.9 - 1.21 * intimate,
