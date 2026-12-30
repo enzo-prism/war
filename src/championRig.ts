@@ -21,7 +21,7 @@ export function championRig(
    attribute vec4 movement,action,gesture,grip,paired,drape,detail;uniform float clock;
    varying vec2 skinUV;
    uniform highp sampler2D incidents;
-   varying float woundRow;
+   varying float woundRow; varying vec3 gene;
    attribute vec2 section;
    uniform highp sampler2D falls;
    varying vec4 patina;
@@ -40,7 +40,56 @@ export function championRig(
     float hand=mod(section.x,2.)==0.?-1.:1.;
     float fall=action.w,age=action.x;
     float alt=clamp(-age,0.,1.);
+
+    vec4 dna=actor>=89?texelFetch(incidents,ivec2(12,int(abs(action.y)-1.)),0):vec4(0.);
+    bool humanForm=part>=40;
+    if(actor>=90){
+     if(humanForm){
+      if(dna.x>=.5)return loc==0.?p:vec3(0.);
+      part-=40; h=1.65; b=.83;
+     }else if(dna.x<.5)return loc==0.?p:vec3(0.);
+    }
+    if(!humanForm&&(actor==91||actor==111||actor==159||actor==203)){
+      float pace=walk+step(26.,section.x)*2.6;
+      float bound=(.087*abs(sin(pace))*run+.054*idle-.185*wind+.116*attack)*loc;
+      if(part>=24&&part<=27){
+        vec2 pivot=loc*(part<=25?vec2(1.31,.44):vec2(1.07,-.61));
+        p.yz=spin(hand*sin(pace)*.57*run-(part<=25?.7*attack:.0))*(p.yz-pivot)+pivot;
+        p.y+=loc*(max(.0,hand*cos(pace))*.22*run*(1.-smoothstep(.11,.73,position.y)));
+      }else{
+        p.y+=bound;
+        if(part==37){
+         vec2 pivot=loc*vec2(1.03,.86);
+         p.yz=spin(.09+.48*wind+.54*follow+.038*idle)*(p.yz-pivot)+pivot;
+        }
+        if(part==29||part==37){p.z+=loc*(.41*attack-.17*wind);p.y-=.1*attack*loc;}
+        if(part==32)p.x+=loc*sin(clock*5.+position.z)*.34;
+      }
+      p.yz=spin(-.12*attack+.07*wind)*p.yz;
+      if(action.y<0.){vec3 hip=joint(0).xyz;vec3 spine=joint(1).xyz-hip;
+       p=mix(p,2.*hip*loc+orient(p-vec3(0.,1.,0.)*loc,vec3(0.,0.,1.),spine),smoothstep(0.,.21,age));}
+      return p*mix(1.,.5*h,loc);
+    }
     bool innerArm=part>=14&&part<=17;
+    bool extra=part>=30&&part<=36;
+    if(extra){
+     float beat=clock*(4.9+mod(dna.w,4.));
+     float lift=1.-action.w;
+     if(part<=31){
+       float spread=hand*(.41+.54*sin(beat)*lift+.73*wind-.42*attack);
+       p.y-=1.47*loc;
+       p.xy=spin(spread)*p.xy;
+       p.y+=1.47*loc;
+     }else if(part==32){
+       float bend=min(1.,abs(position.z))*(.37*sin(beat*.77+position.z*2.)+.83*attack-.44*wind);
+       p.xz=spin(bend*lift)*p.xz;
+     }else if(part==33){
+       p.x+=loc*.055*sin(beat*2.+position.x*7.);
+       p.y+=loc*(.081*sin(beat*3.1+position.x*36.)+.14*attack);
+     }else if(part==34){p.y-=1.34*loc;p.xy=spin(1.7*clock)*p.xy;p.y+=1.34*loc;}
+     else{p.y-=1.21*loc;p.yz=spin(hand*(.36*sin(walk)*run+.22*sin(beat))-.7*attack)*p.yz;p.y+=1.21*loc;}
+     part=0;
+    }
     if(innerArm)part-=12;
     if(part>=20){
      if(part>=26){
@@ -86,7 +135,7 @@ export function championRig(
     vec4 pace=texelFetch(incidents,ivec2(26,row),0);
     vec4 expression=texelFetch(incidents,ivec2(17,row),0);
     vec4 clavicle=texelFetch(incidents,ivec2(22,row),0);
-    vec4 mode=actor>=77||actor==37?texelFetch(incidents,ivec2(12,row),0):vec4(0.);
+    vec4 mode=(actor>=77&&actor<89)||actor==37?texelFetch(incidents,ivec2(12,row),0):vec4(0.);
     bool failed=actor==83&&innerArm&&hand>0.&&hurt>.62;
     if(part==18){
       float skirt=1.-smoothstep(.22,1.04,position.y);
@@ -278,7 +327,7 @@ export function championRig(
         fan+=.51*attack;
         shoulder+=.53*follow;
       }
-      if(actor>=77){
+      if(actor>=77&&actor<89){
         bool primaryHand=hand<0.;
         float f=step(0.,side*hand);
         float strike=wind*.5-attack*1.06+follow*.58;
@@ -318,6 +367,12 @@ export function championRig(
         }
         if(primaryHand&&mode.z>0.){shoulder=mix(shoulder,-1.05,mode.z);bend=mix(bend,-.44,mode.z);fan=mix(fan,-.37,mode.z);}
       }
+      if(humanForm){
+        float windup=smoothstep(0.,.21,clock);
+        shoulder=hand>0.?-1.25:-.78-.68*windup;
+        bend=hand>0.?-1.12:-1.29+.27*windup;
+        fan=hand>0.?-.43:-.23-.28*windup;
+      }
       if(gesture.w>0.){
         shoulder=mix(shoulder,-.85,gesture.w);
         bend=mix(bend,-1.89,gesture.w);
@@ -344,6 +399,10 @@ export function championRig(
       shoulder=mix(shoulder,pose.x,blend);
       bend=mix(bend,pose.y,blend);
       fan=mix(fan,pose.z,blend);
+      if(innerArm&&actor>=89){
+        float punch=smoothstep(.09,.87,attack+.67*follow);
+        fan+=.46+.14*hand;shoulder+=.41-.94*punch;bend-=.55-.69*punch;
+      }
       if(innerArm){
         fan-=.13*mode.y;shoulder+=mode.y*(.71+.24*hand);bend-=.53*mode.y;
       }
@@ -425,7 +484,7 @@ export function championRig(
       }
       p+=origin;
       p.z+=loc*clavicle.x;
-      if(innerArm)p.y-=.14*mode.y*loc;
+      if(innerArm)p.y-=(actor>=89?.287:.14*mode.y)*loc;
     }
     if(part>=6&&part<=9){
      vec3 bindLeg=p;
@@ -489,6 +548,25 @@ export function championRig(
       p.yz=spin(lean*(.33+.67*spine))*p.yz;
       p.y+=loc*(1.+.009*idle);
     }
+
+    if(actor>=89&&!humanForm&&action.y>0.){
+      float load=movement.z+.44*gesture.y;
+      if(dna.y==2.){
+        float roll=smoothstep(.18,.75,run+.87*load)*(1.-blend*.74);
+        p-=loc*vec3(0.,1.08,0.);
+        p*=1.-loc*roll*(part>=2?.64:.12);
+        p.yz=spin(roll*(walk*1.24+movement.z*6.28))*p.yz;
+        p.y+=loc*mix(1.08,.69,roll);
+      }
+      if(dna.y==3.){
+        p.y-=.95*loc;p.yz=spin((part<2?.51:.13)*(1.-.8*blend))*p.yz;p.y+=.95*loc;
+      }
+      if(dna.y==4.){p.x+=loc*.061*sin(clock*4.+position.y*5.);p.y*=1.+loc*.11*(load-gesture.x);}
+      if(dna.y==5.){p.y-=loc*.92;p.yz=spin(.29*run*(1.-blend))*p.yz;p.y+=loc*.92;}
+      if(dna.y==8.&&part>=2&&part<=5)p.z+=loc*load*.51*(1.-smoothstep(.92,1.49,position.y));
+      if(dna.y==9.)p.y+=loc*.086*abs(sin(walk))*run;
+      if(actor>89)p*=1.-loc*.33*dna.z;
+    }
     if(age>=0.&&action.y<0.){
       vec3 hip=joint(0).xyz,chest=joint(1).xyz;
       vec3 rest=mix(normal,position*.5,loc);
@@ -537,12 +615,13 @@ export function championRig(
           `
     woundRow=abs(action.y)-1.;patina=vec4(section.y,action.z,grip.x,abs(action.y));
     fiber=position;sectionId=section.x;skinUV=detail.xy;
+    gene=grip.x>=89.?texelFetch(incidents,ivec2(12,int(woundRow)),0).yzw:vec3(0.);
     vec3 transformed=animateVertex(position,1.);
   `,
         );
     // Stagger holes along the hem. Use the same cutout in the shadow pass.
     s.fragmentShader =
-      "varying vec4 patina; varying vec3 fiber; varying float sectionId;\n" +
+      "varying vec4 patina; varying vec3 fiber; varying float sectionId; varying vec3 gene;\n" +
       s.fragmentShader.replace(
         "#include <clipping_planes_fragment>",
         `
@@ -619,6 +698,20 @@ export function championRig(
      roughnessFactor=mix(roughnessFactor,.47+.048*grain-.071*bloodFlow,skin);
      roughnessFactor=mix(roughnessFactor,.41+.088*strand,hair);
      roughnessFactor=mix(roughnessFactor,.19,eye);
+     if(patina.z>=89.){
+       vec3 cellPos=fiber*vec3(13.,19.,14.);
+       float vein=abs(sin(cellPos.x+sin(cellPos.y))+sin(cellPos.y+cos(cellPos.z)));
+       vec2 code=floor(gene.xz+.5);
+       if(code.y==90.||code.y==189.||code.y==207.){
+        float hot=1.-smoothstep(.021,.17,vein);
+        diffuseColor.rgb*=.48+.39*grain;
+        totalEmissiveRadiance+=vec3(3.5,.65,.027)*hot;
+       }else if(code.x==6.){roughnessFactor=.17+.22*grain;diffuseColor.rgb*=.69+.32*step(.19,vein)+silk*.56;}
+       else if(code.x==4.){roughnessFactor=.19;totalEmissiveRadiance+=diffuseColor.rgb*silk*.62;}
+       else if(code.x==7.){totalEmissiveRadiance+=vec3(.51,.73,.91)*step(.998,grain)*fine+vec3(.16,.34,.44)*silk;}
+       else if(code.x==3.)diffuseColor.rgb*=.89+.16*sin(uv.x*371.+sin(uv.y*88.))*fine;
+       totalEmissiveRadiance+=vec3(.69,3.8,.31)*gene.y*gene.y;
+     }
      vec4 trauma=evidence(fiber);
      float breach=trauma.w;
      if(wear>.01||dot(trauma,vec4(1.))>.0){

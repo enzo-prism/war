@@ -1,3 +1,4 @@
+import { forms, plated, rangedForm, role, dialStart } from "./omnitrix.ts";
 // Each height is the in-game standing scale, in metres. Attack and
 // endurance values are sandbox balance choices, independent of canon.
 export const factions = [
@@ -10,6 +11,8 @@ export const factions = [
   "Justice League",
   "Star Wars",
   "Mercenaries",
+  "Ben 10",
+  "Design archive",
 ];
 export const start = 17;
 function fighter(
@@ -1204,8 +1207,66 @@ export const cast = [
     0.96,
     "#ff9939",
   ),
+  ...forms.map((a) => {
+    const { base, shape, art, chapter, height: h, build: b } = a;
+    const flight =
+      chapter === 10 ||
+      shape === "manta" ||
+      shape === "wraith" ||
+      [90, 96, 121, 124, 139, 143, 150, 165, 196, 205, 207, 212].includes(base);
+    const agile = art === "wake" || shape === "racer",
+      tank = plated(a),
+      giant = h > 4;
+    const cosmic = [121, 196].includes(base);
+    const multiplier =
+      chapter === 6 || chapter === 13
+        ? 1.32
+        : chapter >= 8 && chapter <= 10
+          ? 1.18
+          : 1;
+    const health = cosmic
+      ? 1150
+      : Math.min(
+          970,
+          76 + h * 66 * b + (tank ? 105 : 0) + (base === 145 ? 370 : 0),
+        );
+    const power = cosmic
+      ? 104
+      : Math.min(97, 17 + h * 9 * b + (tank ? 6 : 0) + (rangedForm(a) ? 7 : 0));
+    return fighter(
+      a.id,
+      a.name,
+      a.skill,
+      role[art],
+      h,
+      b,
+      Math.round(health * multiplier),
+      Math.round(power * multiplier),
+      agile ? 9.3 : flight ? 6.4 : giant ? 3.5 : 4.48,
+      rangedForm(a)
+        ? art === "net"
+          ? 8
+          : art === "sight"
+            ? 18
+            : 12
+        : Math.max(1.13, Math.min(4.75, h * 0.81)),
+      agile ? 0.68 : giant ? 1.42 : rangedForm(a) ? 1.15 : 0.91,
+      "#" + a.accent,
+      flight ? Math.min(2.1, 0.65 + h * 0.32) : 0,
+      ["fire", "sun", "missile", "quake", "wave", "storm"].includes(art)
+        ? Math.min(4, 1.4 + h * 0.52)
+        : 0,
+      giant ? 1.4 : 0.43,
+    );
+  }),
 ];
 export const hero = (k: number): (typeof cast)[number] | undefined =>
   cast[k - start];
 export const faction = (k: number) =>
-  k < start ? 0 : 1 + Math.floor((k - start) / 10);
+  k >= dialStart
+    ? forms[k - dialStart]?.chapter === 15
+      ? 10
+      : 9
+    : k < start
+      ? 0
+      : 1 + Math.floor((k - start) / 10);

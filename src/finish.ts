@@ -1,3 +1,4 @@
+import { forms, rangedForm } from "./omnitrix.ts";
 import type { Hit } from "./battle.ts";
 import type { Form } from "./techniques.ts";
 import { profiles } from "./affinity.ts";
@@ -165,7 +166,7 @@ const shared={
 // entry, interception, the striking limb, and recovery. Cues drive secondary
 // motion, the physical release and the trajectory of ability effects.
 // prettier-ignore
-export const signatures = {
+const original = {
   "0.0": fin("Pommel under guard", "plant", "smash", "guard", "fold", "elbow", "brace", 0, "check"),
   "0.1": fin("Visor slit", "low", "skewer", "duck", "guard", "point", "draw", 0, "blade"),
   "1.0": fin("Boar stop", "plant", "skewer", "rear", "brace", "point", "pull", 1, "spear"),
@@ -345,7 +346,81 @@ export const signatures = {
   "slade.0": fin("Staff fulcrum", "plant", "twist", "sweep", "guard", "pull", "hook", 2, "sweep"),
   "slade.1": fin("Mercenary’s check", "rush", "smash", "brace", "point", "elbow", "rear", 0, "check"),
 };
-export const finishes = { ...shared, ...signatures };
+type Track = ReturnType<typeof fin>;
+export const signatures: Record<string, Track> = { ...original };
+const dnaDecks: Record<string, string[]> = {};
+const element: Record<(typeof forms)[number]["art"], [Impact, Cue, Form]> = {
+  fire: ["burn", "flame", "beam"],
+  bite: ["rend", "bite", "bite"],
+  prism: ["pierce", "beam", "point"],
+  wake: ["launch", "drive", "wheel"],
+  scan: ["shock", "arc", "aim"],
+  fist: ["smash", "clamp", "double"],
+  net: ["slam", "web", "pull"],
+  jolt: ["shock", "arc", "palm"],
+  cloak: ["twist", "blink", "cross"],
+  quake: ["slam", "drop", "hammer"],
+  wave: ["launch", "cyclone", "nova"],
+  missile: ["burst", "volley", "salvo"],
+  sight: ["pierce", "beam", "beam"],
+  frost: ["frost", "frost", "pulse"],
+  sun: ["burn", "beam", "nova"],
+  siphon: ["void", "drain", "grasp"],
+  vortex: ["void", "force", "pull"],
+  cut: ["rend", "claw", "rake"],
+  orbit: ["launch", "orbit", "high"],
+  storm: ["shock", "arc", "double"],
+  field: ["void", "cage", "coil"],
+};
+const guards: Form[] = [
+  "guard",
+  "duck",
+  "fold",
+  "brace",
+  "bank",
+  "high",
+  "draw",
+];
+const winds: Form[] = [
+  "coil",
+  "aim",
+  "draw",
+  "high",
+  "brace",
+  "glide",
+  "grasp",
+];
+for (const [i, a] of forms.entries()) {
+  const [impact, cue, hit] = element[a.art];
+  const far = rangedForm(a);
+  dnaDecks[a.id] = far
+    ? ["wave", "force", "toss"]
+    : ["pound", "rider", "trade"];
+  for (let j = 0; j < 2; j++) {
+    const n = i * 2 + j;
+    const path: Path = far
+      ? j
+        ? "throw"
+        : "cast"
+      : a.shape === "racer"
+        ? "orbit"
+        : j
+          ? "rise"
+          : "rush";
+    signatures[a.id + "." + j] = fin(
+      a.skill + (j ? " reversal" : " overload"),
+      path,
+      impact,
+      winds[n % 7],
+      guards[Math.floor(n / 7) % 7],
+      hit,
+      guards[Math.floor(n / 49) % 7],
+      j ? 2 : 1,
+      cue,
+    );
+  }
+}
+export const finishes: Record<string, Track> = { ...shared, ...signatures };
 export type Finish = keyof typeof finishes;
 export function personal(id: string): Finish[] {
   return [`${id}.0`, `${id}.1`] as Finish[];
@@ -416,7 +491,7 @@ give("yoda", "spring", "spiral", "force");
 give("wade slade", "veil", "spiral", "bind", "draw");
 export const finishDecks = profiles.map((p) => [
   ...personal(p.id),
-  ...decks[p.id],
+  ...(decks[p.id] ?? dnaDecks[p.id]),
 ]);
 // Discard incompatible target states before dealing a card. Use the actual
 // attack to favour the fighter's special rather than changing damage or timing.

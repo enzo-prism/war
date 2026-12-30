@@ -1,3 +1,4 @@
+import { watchEntry, activation, dna, motionTag } from "./omnitrix.ts";
 import { sampleForm, timing } from "./formPose.ts";
 import { finishAt, finishMotion, writeFinish } from "./finishPose.ts";
 import { locomotion } from "./footwork.ts";
@@ -473,7 +474,7 @@ export function stance(
     else if (incoming.move.tactic === "hook") base.rotation.x += 0.22 * recoil;
     else if (incoming.region === 0) base.rotation.x -= 0.17 * recoil;
   }
-  if (!dead && !pair && !finish && k >= 77) {
+  if (!dead && !pair && !finish && k >= 77 && k < 89) {
     const cast = active?.hit.signature ? attack : 0;
     if (k === 85) base.position.y += 0.83 * attack + 0.22 * wind;
     if (k === 80 || k === 82)
@@ -880,7 +881,7 @@ export function samplePoses(
     const state = (sampled[i] = stance(base, units[i], i, time, replay, sheet));
     if (scars && sheet && replay) {
       record(scars[i], time, data, 0);
-      if (k >= 77)
+      if (k >= 77 && k < 89)
         weaponState(
           k,
           i,
@@ -922,9 +923,20 @@ export function samplePoses(
       }
     } else {
       data.fill(0);
-      if (k >= 77) data[48] = data[49] = 1;
+      if (k >= 77 && k < 89) data[48] = data[49] = 1;
     }
 
+    const alien = dna(k);
+    if (alien) {
+      const opening = replay && watchEntry(k),
+        age = time - activation(i);
+      data[48] = opening ? ease(-0.056, 0.056, age) : 1;
+      data[49] = motionTag(alien);
+      data[50] = opening
+        ? ease(-0.17, -0.008, age) * (1 - ease(0, 0.21, age))
+        : 0;
+      data[51] = alien.base;
+    }
     const {
       dead,
       floor,
@@ -984,7 +996,7 @@ export function samplePoses(
         follow,
       );
     }
-    if (spec && !finish && !dead && sheet && k < 77) {
+    if (spec && !finish && !dead && sheet && (k < 77 || k >= 89)) {
       const hit = actionAt(sheet, i, time);
       if (hit && !hit.hit.finish)
         reach(base, spec.height, spec.build, hit, time, data, 0);

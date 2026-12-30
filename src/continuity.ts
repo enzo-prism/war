@@ -1,9 +1,10 @@
+import { deflect, startEdges, type Start } from "./deflect.ts";
 // Finite replay-time filters. Every displayed pose uses the same neighbours
 // independent of frame rate, direction, dropped frames and direct seeks.
 import * as T from "three";
 import { hz, stride, type Replay, type Fighter } from "./battle.ts";
 import { releaseAt } from "./clash.ts";
-import { separate } from "./spacing.ts";
+import { foldLimbs, separate } from "./spacing.ts";
 import { physicsHz, poseSize } from "./physics.ts";
 import { retarget, surface, type BodyPose } from "./contact.ts";
 import { samplePoses, skeletons, type State } from "./poses.ts";
@@ -45,6 +46,7 @@ type Frame = {
   tick: number;
   ready: boolean;
   centres: Float64Array;
+  start?: Start;
 };
 function hemisphere(
   sum: T.Quaternion,
@@ -232,6 +234,7 @@ export function player(units: Fighter[]) {
       });
     if (f.tick !== tick) {
       samplePoses(units, f.b, f.s, tick / rate, r);
+      f.start = startEdges(f.b);
       f.tick = tick;
       f.ready = false;
       for (const a of f.b)
@@ -283,8 +286,13 @@ export function player(units: Fighter[]) {
       }
       // Resolve before filtering. An overlap can change the nearest body
       // region mid-slam, so a projection after the blend would pop sideways.
-      separate(f.b);
-      separate(f.b, 0.65);
+      const shells = separate(f.b, 1, f.s);
+      deflect(
+        shells,
+        f.s,
+        false,
+        tick > 0 ? raw(r, tick - 1).start : undefined,
+      );
       f.ready = true;
     }
     return f;
@@ -321,10 +329,21 @@ export function player(units: Fighter[]) {
     else plant(a, state, t, r);
     return state;
   }
+  // Use the corrected grip for the leading edge. Historical samples draw
+  // the pre-filtered deflection path, without solving every army per ribbon.
+  let drawn:
+    { t: number; r: Replay; bodies: BodyPose[]; states: State[] } | undefined;
   // Sample only the requested fighter for historical blade trail points.
   // The draw-time body and its texture row remain untouched.
   let trail: BodyPose | undefined;
   function weapon(root: T.Object3D, i: number, t: number, r: Replay) {
+    if (drawn?.r === r && drawn.t === t) {
+      const a = drawn.bodies[i];
+      root.position.copy(a.root.position);
+      root.quaternion.copy(a.root.quaternion);
+      root.updateMatrix();
+      return drawn.states[i].grip;
+    }
     prepare(r, t);
     trail ??= skeletons([units[i]])[0];
     trail.i = i;
@@ -339,6 +358,7 @@ export function player(units: Fighter[]) {
     r?: Replay,
   ) {
     if (!r) {
+      drawn = undefined;
       samplePoses(units, bodies, states, t);
       return;
     }
@@ -348,7 +368,13 @@ export function player(units: Fighter[]) {
       record(scars[a.i], t, a.data, 0);
       states[a.i] = sample(a, t, r);
     }
+    // Curved motion can close the gap again between cached poses.
+    // Limit the final correction before locking a grip to moving armor.
+    const shells = separate(bodies, 1, states, true);
     retarget(bodies, score(r, units), t, r);
+    foldLimbs(shells);
+    deflect(shells, states, true);
+    drawn = { t, r, bodies, states };
   }
   return Object.assign(evaluate, { weapon });
 }

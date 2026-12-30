@@ -1232,8 +1232,14 @@ dialog.picker[open] {
 #matches:hover {
   border-color: var(--gold);
 }
+.pairs button:last-child:nth-child(odd) {
+  grid-column: 1/-1;
+}
 .pairs img {
   width: 48px;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: 7px;
 }
 .pairs b,
 .duel-head span,
@@ -1275,7 +1281,7 @@ dialog.picker[open] {
 .report img {
   display: block;
   width: min(100%, 18vh, 182px);
-  margin: auto;
+  margin: 12px auto;
 }
 .report b,
 .report small,
@@ -1722,5 +1728,235 @@ a.save {
   }
   #jumps button {
     height: 31px;
+  }
+}
+
+/* Character gallery */
+dialog.picker[open] {
+  width: min(1160px, 96vw);
+  height: min(91dvh, 970px);
+  max-height: 94dvh;
+}
+.picker .filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(170px, 22%);
+  gap: 10px;
+  margin: 11px 0;
+}
+.picker .filters nav {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+}
+.picker .filters nav button {
+  font-size: 14px;
+  flex: 1 1 auto;
+  padding: 0 9px;
+  height: 34px;
+}
+.picker .filters nav [data-cmd="filter 9"]:not([aria-pressed="true"]) {
+  color: #acff69;
+  border-color: #71d4386b;
+}
+.picker .filters label,
+.picker .filters input {
+  width: 100%;
+  min-width: 0;
+}
+.roster-line {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: #bfc3cc;
+  min-height: 27px;
+  flex: none;
+}
+.roster-line b {
+  text-transform: uppercase;
+  letter-spacing: 1.3px;
+  color: #ffcb63;
+}
+.roster-line select {
+  font: inherit;
+  color: white;
+  background: #282f36;
+  border: 1px solid #ffffff40;
+  padding: 6px 9px;
+  border-radius: 6px;
+}
+.roster-line span {
+  margin-left: auto;
+}
+.picker .library {
+  flex: 1;
+  gap: 12px;
+  padding: 2px 5px 8px;
+}
+.picker .library button {
+  background: linear-gradient(145deg, #2b3039, #1c2027);
+  border: 1px solid #ffffff18;
+  transition:
+    border-color 0.17s,
+    background-color 0.17s;
+}
+.picker .library button:hover {
+  border-color: var(--energy);
+  background: #343841;
+}
+.picker .library .portrait {
+  height: auto;
+  aspect-ratio: 1.24;
+  background: radial-gradient(
+    ellipse at 50% 68%,
+    color-mix(in srgb, var(--energy) 40%, #162230),
+    #121820 84%
+  );
+  isolation: isolate;
+  margin-bottom: 9px;
+}
+.picker .portrait em {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 30px 11px 8px;
+  line-height: 1.2;
+  font-size: 11px;
+  text-transform: uppercase;
+  font-style: normal;
+  letter-spacing: 1.1px;
+  background: linear-gradient(transparent, #0a0e14e6);
+  text-shadow: 0 1px 3px #000;
+  color: #f1f5f8;
+}
+.picker .library .portrait.cover img {
+  object-fit: cover;
+  object-position: 50% 37%;
+  width: 100%;
+  height: 100%;
+}
+.picker .library .portrait.transform img {
+  object-fit: contain;
+  object-position: center;
+  height: 94%;
+  align-self: center;
+  filter: drop-shadow(0 6px 8px #0009);
+}
+.picker .library strong {
+  font-size: clamp(18px, 1.65vw, 23px);
+  line-height: 1.06;
+  white-space: normal;
+  text-wrap: balance;
+}
+.picker .library span {
+  font-size: 13px;
+  color: #c3cad3;
+}
+.picker .library span b {
+  font-size: 14px;
+}
+.picker .library button[aria-pressed="true"] {
+  border-color: var(--team);
+  background: color-mix(in srgb, var(--tint) 26%, #171c23);
+}
+.unit img,
+.report img,
+#tracked img,
+#versus img {
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+.unit span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.06;
+}
+.report img {
+  border-radius: 12px;
+}
+@media (max-width: 970px) {
+  .picker .filters {
+    grid-template-columns: 1fr;
+  }
+  .picker .filters nav button {
+    height: 29px;
+    font-size: 13px;
+    padding: 0 6px;
+  }
+  .picker .filters label {
+    height: 34px;
+  }
+}
+@media (max-width: 640px) {
+  .roster-line span {
+    display: none;
+  }
+  .picker .library {
+    gap: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .picker .filters nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .picker .filters nav button {
+    font-size: clamp(10px, 2.7vw, 13px);
+    padding: 0 2px;
+  }
+  .picker .library span {
+    font-size: 12px;
+  }
+  .picker .library .portrait {
+    aspect-ratio: 1.13;
+  }
+  .picker .portrait em {
+    font-size: 10px;
+  }
+  .picker .filters {
+    gap: 6px;
+    margin: 6px 0;
+  }
+  .roster-line {
+    margin-bottom: 6px;
+    gap: 8px;
+  }
+  .roster-line select {
+    max-width: 61%;
+  }
+}
+@media (max-height: 540px) {
+  .picker .filters {
+    grid-template-columns: 1fr minmax(144px, 25%);
+    margin: 4px 0;
+  }
+  .picker .filters nav {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow: auto;
+  }
+  .picker .library .portrait {
+    aspect-ratio: 1.6;
+  }
+  .roster-line {
+    margin: 2px 0 5px;
+  }
+  .roster-line span {
+    display: none;
+  }
+}
+.roster-line [hidden] {
+  display: none;
+}
+@media (min-width: 971px) {
+  .picker .filters nav {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .picker .filters nav button {
+    font-size: clamp(12px, 1vw, 14px);
+    padding-inline: 1px;
   }
 }

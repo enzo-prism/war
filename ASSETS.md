@@ -2,7 +2,7 @@
 
 ## Character adaptations
 
-The Invincible universe, X-Men, Avengers, Transformers, Justice League, Star Wars and Mercenaries fighters are unofficial fan adaptations based on user-supplied visual material. The game builds the meshes in code and uses rendered portraits of the models. Reference sheets and source frames are excluded from this repository. All rights to the underlying characters and designs remain with their respective owners. Neither the MIT code license nor the CC0 asset credits below cover those characters.
+The Invincible universe, X-Men, Avengers, Transformers, Justice League, Star Wars, Mercenaries and Ben 10 fighters are unofficial fan adaptations based on user-supplied visual material. The game builds the meshes in code. The 228 WebP thumbnails in `public/portraits` are derived from artwork in the user-supplied Figma references. Only reduced gallery images ship here. The full reference sheets and original files remain outside this repository. The 17 Classic units use rendered portraits. All rights to the underlying characters and designs remain with their respective owners. Neither the MIT code license nor the CC0 asset credits below cover those characters or the derived gallery images.
 
 ## Faces
 

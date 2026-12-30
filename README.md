@@ -2,13 +2,25 @@
 
 [Play War](https://war-battlefield.vercel.app/)
 
-A two-army 3D battle simulator for the browser. Send a Spartan phalanx against WWII tanks, put a dragon over a cavalry charge, or roll the dice for two surprise armies. Each side can field 100 units drawn from 89 types.
+A two-army 3D battle simulator for the browser. Send a Spartan phalanx against WWII tanks, put a dragon over a cavalry charge, or roll the dice for two surprise armies. Each side can field 100 units drawn from 245 roster entries.
+
+## Character gallery
+
+Open either army’s picker to search by name, power or collection. Try [Original Ten vs Avengers](https://war-battlefield.vercel.app/?match=omnitrix&map=desert&seed=2223), [Ben vs Optimus Prime](https://war-battlefield.vercel.app/?duel=ben,prime&map=snow&seed=2223) or [Grey Matter vs Way Big](https://war-battlefield.vercel.app/?duel=greymatter,waybig&map=jungle&seed=2223).
+
+The Ben 10 collection includes Ben and 121 illustrated forms and variants. Select Ben to pick a counter at deployment based on the highest-damage enemy. Additional copies cycle through complementary forms. Select an alien directly to lock in a specific form. The opening transformation follows replay time. The separate Design archive includes 34 playable concepts with speculative abilities. These collections cover the supplied illustrations, including variants, and omit text-only references.
+
+The new meshes share anatomy and combat families. Parts such as secondary arms, jaws, wings and tails move independently. Arena heights compress the largest scale differences. The [asset notes](ASSETS.md) describe portrait sources and licensing.
+
+## Crowd contact
+
+Replay playback resolves overlapping body, armor and shield shapes using weighted corrections. Arm and leg adjustments preserve reach, and moving weapons check the path between poses. This affects presentation, leaving the recorded combat results intact. The collision shapes approximate the visible meshes. Dense crowds and decorative attachments can still intersect.
 
 ## Finishers
 
 Start [a jungle sword duel](https://war-battlefield.vercel.app/?duel=13,14&map=jungle&seed=2223) or [an aerial fight at sunset](https://war-battlefield.vercel.app/?duel=nolan,mark&map=desert&light=dusk&seed=2223). Press **X** or tap **Next finisher** to watch the next elimination. At 1× the selected shot briefly slows around impact. A manually chosen speed or reduced motion skips this ramp. Pause before jumping to inspect the last instant before contact. At the results screen, **Last finisher** replays the final direct elimination at 0.5×.
 
-Open **Matchups → Finishers** under either fighter to see the eligible grounded moves against the selected opponent. The roster has 178 exclusive sequences, two for each of the 89 units, plus 64 shared outcomes. Some holds require a living target or a grounded opponent. For example, try [Smoke and steel](https://war-battlefield.vercel.app/?duel=14,2&map=snow&seed=2223), [Second wind surge](https://war-battlefield.vercel.app/?duel=mark,14&map=desert&seed=2234) or [Prism compression](https://war-battlefield.vercel.app/?duel=eve,6&map=jungle&seed=2226).
+Open **Matchups → Finishers** under either fighter to see the eligible grounded moves against the selected opponent. The roster has 490 personal finisher entries, two for each of the 245 types, plus 64 shared outcomes. Some holds require a living target or a grounded opponent. For example, try [Smoke and steel](https://war-battlefield.vercel.app/?duel=14,2&map=snow&seed=2223), [Second wind surge](https://war-battlefield.vercel.app/?duel=mark,14&map=desert&seed=2234) or [Prism compression](https://war-battlefield.vercel.app/?duel=eve,6&map=jungle&seed=2226).
 
 Every unit draws from a set of finishing moves. The animation depends on the attacker, the target, the kind of hit and the battle seed. Attackers can finish with a close-range sequence, a projectile, an existing team attack or a collision. A projectile can still land after its shooter falls. Simultaneous hits share the attacker's motion. Environmental deaths keep their own destruction effects. The replays include graphic stylized violence and dismemberment.
 
@@ -61,6 +73,7 @@ To share a lineup, use `?duel=nolan,mark` or a preset below. An optional `map` a
 
 Choose **Matchups** to load a full 10-on-10 battle. For a duel, use the two selectors under **Head to head**. This panel shows base health, damage, reach, the signature move and one relevant interaction for each side. The simulation also considers attack timing, support, positioning and wounds.
 
+- [Original Ten vs Avengers](https://war-battlefield.vercel.app/?match=omnitrix)
 - [X-Men vs Avengers](https://war-battlefield.vercel.app/?match=avengers)
 - [Transformers vs Justice League](https://war-battlefield.vercel.app/?match=league)
 - [Viltrumites vs Justice League](https://war-battlefield.vercel.app/?match=titans)
@@ -157,10 +170,10 @@ Add `profile=1` to any replay URL to enable GPU timing where available. Inspect 
 - `src/poses.ts` evaluates the authored skeletons. `src/continuity.ts` reconstructs each draw from a bounded window of 30 Hz pose samples. The pelvis follows a wider curve than the hands, and rotations stay on the same quaternion hemisphere. Each arm keeps its own joint lengths when the lead changes. The blade trails and tracking camera use the same poses as the renderer.
 - `src/steps.ts` plants humanoid feet at world positions taken from the replay path, with a swing phase between contacts. Airborne poses, kicks and long lunges can override a plant. `src/spacing.ts` separates overlapping hip, chest and head volumes before motion blending. These are visual corrections. The simulation still determines damage and the winner.
 - `src/contact.ts` solves hand and weapon targets against the posed opponent, distributes the reach through the shoulders and legs, and samples directional hit reactions. `src/throw.ts` shares the rotation and pivot between the live animation and the first frame of a fall.
-- `src/clash.ts` coordinates grabs, throws, reversals, aerial takedowns and counters. `src/powers.ts` defines 72 additional signature attacks and their target-dependent effects.
+- `src/clash.ts` coordinates grabs, throws, reversals, aerial takedowns and counters. `src/powers.ts` defines 228 additional signature attacks and their target-dependent effects.
 - `src/destruction.ts` schedules shock propagation and secondary failures. `src/ruins.ts` builds structures from separate pieces. `src/fracture.ts` precomputes 24 Hz fragment motion with angular velocity, mass-weighted collisions and ground friction. `src/ground.ts` updates only the affected regions of the ground mesh.
 - `src/actors.ts` and `src/rig.ts` batch models by team and type, then animate them with vertex weights and per-instance attributes. Animation and effects run on replay time so you can inspect a paused impact from another angle.
-- `src/cast.ts` defines eight extra groups. `src/affinity.ts` calculates pair interactions. `src/atlasModels.ts` and `src/mech.ts` build the original four atlas teams. `src/duelists.ts` and `src/weaponState.ts` add the Star Wars and Mercenaries models, weapon states and close-up readouts. `src/champions.ts`, `src/faces.ts` and `src/sculpt.ts` build procedural meshes. `src/championRig.ts` animates the mesh sections, capes and braid for both visible and shadow passes. `src/cloth.ts` samples recent motion for delayed fabric response. Distant champions use reduced meshes.
+- `src/cast.ts` defines ten extra groups. `src/omnitrix.ts` and `src/alienModel.ts` define the forms and procedural anatomy. `src/affinity.ts` calculates pair interactions. `src/atlasModels.ts` and `src/mech.ts` build the original four atlas teams. `src/duelists.ts` and `src/weaponState.ts` add the Star Wars and Mercenaries models, weapon states and close-up readouts. `src/champions.ts`, `src/faces.ts` and `src/sculpt.ts` build procedural meshes. `src/championRig.ts` animates the mesh sections, capes and braid for both visible and shadow passes. `src/cloth.ts` samples recent motion for delayed fabric response. Distant champions use reduced meshes.
 - `src/techniques.ts` defines 267 named moves using 17 tactical effects. `src/formPose.ts` samples 46 shared movement tracks and target reactions. Weapon handling, footwork, body motion, machine recoil and creature poses also depend on the unit rig. Paired moves take over the pose at contact.
 - `src/articulation.ts` solves arms and legs in the character's bind pose. It keeps segment lengths fixed and adjusts the root for different heights. Extreme size differences can still leave gaps. `src/footwork.ts` reads recent movement to blend guard, bank, reverse step, hard landing, fatigue and stagger. Joint and finger motion run through the same vertex transforms in the visible and shadow passes. The classic meshes use their own weighted skin and equipment controls.
 - `src/choreography.ts` samples mirrored arm, torso, gaze and leg tracks across thirty exchanges. Three include a separate assist track. `src/sequence.ts` describes movement and release arcs. `src/reach.ts` solves elbow and wrist positions on selected close-range strikes. `src/damage.ts` reconstructs the last eight surface impacts and four accumulated injury weights per fighter on seek. `src/scars.ts` shades the marks in bind space. Hit locations are estimates based on attack type and direction. The models and key poses are artistic interpretations.

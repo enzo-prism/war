@@ -1,3 +1,4 @@
+import { forms, rangedForm } from "./omnitrix.ts";
 import { profiles } from "./affinity.ts";
 
 // Each fighter has an entry, a conversion and an answer. The first field
@@ -168,6 +169,53 @@ ventress:[m("Crossed bind","fold","check"),m("Spiral blades","wheel","cleave"),m
 wade:[m("False stumble","duck","open"),m("Twin plunge","leap","cleave"),m("Spinning exit","wheel","retreat")],
 slade:[m("Hilt check","elbow","check"),m("Precision lunge","point","pierce"),m("Guarding slash","backhand","brace")],
 };
+for (const a of forms) {
+  const step = (name: string, form: Form, tactic: Tactic) =>
+    m(a.name + " · " + name, form, tactic);
+  const moves: Record<string, Kit> = {
+    beast: [
+      step("Low stalk", "duck", "slip"),
+      step("Pounce", "pounce", "rush"),
+      step("Jaw lock", "bite", "hook"),
+    ],
+    brute: [
+      step("Guard splitter", "double", "pierce"),
+      step("Overhead", "hammer", "drive"),
+      step("Rising blow", "rise", "lift"),
+    ],
+    racer: [
+      step("Cutback", "bank", "slip"),
+      step("Speed kick", "heel", "turn"),
+      step("Running cross", "cross", "rush"),
+    ],
+    round: [
+      step("Wind up", "coil", "brace"),
+      step("Roll through", "ram", "drive"),
+      step("Rebound", "wheel", "trip"),
+    ],
+    manta: [
+      step("Climb", "glide", "slip"),
+      step("Dive", "dive", "rush"),
+      step("Wing sweep", "swoop", "turn"),
+    ],
+    vine: [
+      step("Ensnare", "grasp", "pin"),
+      step("Tighten", "pull", "hook"),
+      step("Thorn cast", "throw", "pierce"),
+    ],
+  };
+  const shots: Kit = [
+    step("Target lock", "aim", "open"),
+    step("Burst", "pulse", "cleave"),
+    step("Discharge", "nova", "drive"),
+  ];
+  const strikes: Kit = [
+    step("Opening feint", "guard", "open"),
+    step("Pressure strike", "palm", "drive"),
+    step("Leg cut", "sweep", "trip"),
+  ];
+  kits[a.id] = moves[a.shape] ?? (rangedForm(a) ? shots : strikes);
+}
 export const arsenal = profiles.map((p) => kits[p.id]);
 
 // Spend each option once before the hand resets. Don't consume the shared

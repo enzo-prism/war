@@ -1,3 +1,4 @@
+import { forms, role } from "./omnitrix.ts";
 import { hero } from "./cast.ts";
 import { profiles } from "./affinity.ts";
 
@@ -652,6 +653,63 @@ const book: Record<string, Move> = {
     (b) => ({ lift: b.flyer ? 3.45 : 1.99, push: 1.69 }),
   ),
 };
+for (const a of forms) {
+  const family = a.art;
+  book[a.id] = move(
+    a.skill,
+    family === "bite" ? "fist" : family,
+    2,
+    3 + (a.height > 3 ? 1 : 0),
+    role[family],
+    (b) => {
+      const light = !(b.titan || b.heavy),
+        bonus = a.chapter === 8 ? 0.21 : a.chapter === 9 ? 0.15 : 0;
+      const shield = a.chapter === 9 ? 0.54 : a.chapter === 10 ? 0.29 : 0;
+      const effects: Record<typeof family, Effect> = {
+        fire: { power: b.fire ? 0.88 : 1.41, splash: 2.56, breakRadius: 3.81 },
+        bite: { pull: light ? 2.2 : 0.61, stagger: 0.35, power: 1.42 },
+        prism: { power: b.armor ? 1.85 : 1.37, mark: 0.62 },
+        wake: { dash: 2.3, push: 1.35, stagger: 0.32 },
+        scan: { weaken: 0.75, power: b.circuitry ? 2.12 : 1.12, mark: 1.23 },
+        fist: {
+          push: light ? 3.1 : 0.96,
+          lift: light ? 2.66 : 0,
+          stagger: 0.52,
+          power: 1.38,
+        },
+        net: { pin: b.flyer ? 1.8 : 0.98, pull: 1.02, slow: 0.79 },
+        jolt: {
+          power: b.circuitry ? 1.97 : 1.32,
+          stagger: b.machine ? 0.9 : 0.31,
+        },
+        cloak: { dash: 2.4, shield: 0.54, mark: 0.8 },
+        quake: {
+          lift: light ? 2.3 : 0.38,
+          splash: 3.11,
+          breakRadius: 4.16,
+          push: 2.2,
+        },
+        wave: { push: light ? 2.84 : 0.87, splash: 2.41, stagger: 0.32 },
+        missile: { splash: 2.57, breakRadius: 3.73, power: 1.56 },
+        sight: { mark: 1.39, power: 1.53 },
+        frost: { pin: 1.4, slow: 1.52 },
+        sun: { splash: 3.4, breakRadius: 5.04, power: 1.65 },
+        siphon: { heal: b.machine ? 7 : 29, weaken: 0.81 },
+        vortex: { pull: 2.47, lift: 2.98, power: 1.33 },
+        cut: { mark: 0.87, power: 1.61 },
+        orbit: { lift: 3.47, slow: 0.74, pull: 1.09 },
+        storm: { power: b.armor ? 1.79 : 1.36, splash: 2.78 },
+        field: { stagger: 0.7, slow: 1.12 },
+      };
+      const effect = effects[family];
+      return {
+        ...effect,
+        power: (effect.power ?? 1) + bonus,
+        ...(shield ? { shield } : {}),
+      };
+    },
+  );
+}
 export function signature(k: number) {
   return book[hero(k)?.id ?? ""] as Move | undefined;
 }

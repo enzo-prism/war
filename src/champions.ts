@@ -1,3 +1,4 @@
+import { alienModel } from "./alienModel";
 import { torso, fist } from "./anatomy";
 import { atlasModel } from "./atlasModels";
 import * as T from "three";
@@ -26,6 +27,7 @@ export function champion(k: number, distant = false) {
   return cache.get(id)!.clone();
 }
 function build(k: number, distant: boolean) {
+  if (k >= 89) return alienModel(k, distant);
   if (k >= 37) return atlasModel(k, distant);
   const { id, build: b } = hero(k)!,
     g = new Form(distant);

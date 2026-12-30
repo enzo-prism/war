@@ -10,7 +10,7 @@ A unit chooses a target using distance and role, moves into reach and commits to
 
 ## Momentum and destruction
 
-The 72 named fighters have individual signature schedules on top of their standard attacks. Spider-Man pulls light opponents in and pulls himself toward heavy ones. Magneto can suspend metal. Storm can lift several opponents, and Hulk’s thunderclap can shatter nearby cover. These are playable interpretations of familiar powers. The game combines versions and chooses specific effects, timing and reach for this arena.
+The 228 named fighters have individual signature schedules on top of their standard attacks. Spider-Man pulls light opponents in and pulls himself toward heavy ones. Magneto can suspend metal. Storm can lift several opponents, and Hulk’s thunderclap can shatter nearby cover. These are playable interpretations of familiar powers. The game combines versions and chooses specific effects, timing and reach for this arena.
 
 Twenty-five exchanges have their own timed contact sequences. Ground impacts can add landing damage. Footwork combinations such as Slipstream finish on the last direct strike.
 

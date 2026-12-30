@@ -1,37 +1,51 @@
+import { dna, plated, rangedForm } from "./omnitrix.ts";
 import { hero, faction, cast, start } from "./cast.ts";
 
 // Resolve tags once, outside the simulation's inner targeting loop.
 // A metal skeleton is susceptible to magnetism but still has a living host.
 export const profiles = Array.from({ length: cast.length + start }, (_, k) => {
+  const alien = dna(k);
   const id = hero(k)?.id ?? String(k);
   const has = (list: string) => list.split(" ").includes(id);
   const cyber = faction(k) === 5,
     viltrum = faction(k) === 1 || id === "mark";
   const machine = cyber || has("5 11 robot vision");
   const circuitry =
-    cyber || has("5 robot vision gda tony tech vader grievous din boba");
+    alien?.detail === "circuit" ||
+    cyber ||
+    has("5 robot vision gda tony tech vader grievous din boba");
   const metal =
+    alien?.chapter === 9 ||
+    alien?.chapter === 10 ||
     cyber ||
     has(
       "0 5 11 robot vision gda tony tech peter logan conquest vader grievous boba din slade",
     );
-  const titan = viltrum || has("kal kara thor allen beast hulk diana jonn");
-  const ranged = has("2 5 6 7 11 12 clint steve bruce ollie boba din");
+  const titan =
+    (!!alien && alien.height >= 4) ||
+    viltrum ||
+    has("kal kara thor allen beast hulk diana jonn");
+  const ranged =
+    (!!alien && rangedForm(alien)) ||
+    has("2 5 6 7 11 12 clint steve bruce ollie boba din");
   const area = !!hero(k)?.splash || has("4 5 10 11 16");
   const arcane = has("wanda diana thor shayera");
   const mind = has("jean jonn");
-  const electric = has("storm thor widow scream");
-  const sonic = has("sound jazz");
-  const energy = has(
-    "scott tony robot tech vision shock mega ironhide bee arcee john eve cecil gambit",
-  );
-  const fire = has("10 grim");
+  const electric = alien?.art === "jolt" || has("storm thor widow scream");
+  const sonic = alien?.base === 113 || alien?.base === 158 || has("sound jazz");
+  const energy =
+    (!!alien && ["sun", "prism", "sight", "storm"].includes(alien.art)) ||
+    has(
+      "scott tony robot tech vision shock mega ironhide bee arcee john eve cecil gambit",
+    );
+  const fire = alien?.art === "fire" || has("10 grim");
   const saber = has("vader ahsoka maul kenobi grievous luke yoda ventress");
   const blade = saber || has("wade slade logan 0 13 14 diana arcee thula kurt");
   const physical = !(arcane || mind || electric || sonic || energy || fire);
-  const heavy = has("5 11 4 10");
+  const heavy = (!!alien && alien.height >= 3.1) || has("5 11 4 10");
   const flyer = !!hero(k)?.flight || k === 10;
-  const armor = metal || has("panther steve 15 bruce");
+  const armor =
+    (!!alien && plated(alien)) || metal || has("panther steve 15 bruce");
   const fragile = has("clint ollie widow bruce 0 1 2 3 6 7 12 13 14 15 16");
   return {
     id,
@@ -243,6 +257,33 @@ function pair(
   ) {
     dodge = 0.51;
     reason = "Phasing lets the attack pass through";
+  }
+  if (
+    ["waterhazard", "overflow", "omnienhancedoverflow", "ripjaws"].includes(
+      x,
+    ) &&
+    b.fire
+  ) {
+    scale *= 1.54;
+    reason = "Water suppresses combustion";
+  }
+  if (x === "upgrade" && b.circuitry) {
+    hold = 0.86;
+    scale *= 1.34;
+    reason = "Override seizes powered systems";
+  }
+  if ((y === "bigchill" || y === "ghostfreak") && a.physical) {
+    dodge = 0.37;
+    reason = "Intangible against direct contact";
+  }
+  if (y === "feedback" && a.energy) {
+    scale *= 0.54;
+    reason = "Conductive plugs absorb energy";
+  }
+  if (x === "lodestar" && b.metal) {
+    hold = 0.74;
+    scale *= 1.28;
+    reason = "Magnetism pulls metal off balance";
   }
   return { scale, reason, dodge, hold, interrupt };
 }

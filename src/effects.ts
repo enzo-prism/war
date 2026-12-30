@@ -1,3 +1,4 @@
+import { watchEntry, activation } from "./omnitrix";
 import { finishes } from "./finish";
 import { finishTrails } from "./finishTrails";
 import { poseSize, physicsHz } from "./physics";
@@ -1742,6 +1743,33 @@ export function effects(scene: T.Scene, camera: T.Camera) {
         0;
     if (!replay) return;
     const frame = replay.frames[Math.floor(t * hz)];
+    if (t < 0.83)
+      units.forEach(({ kind }, i) => {
+        if (!watchEntry(kind)) return;
+        const dt = t - activation(i),
+          pulse = ease(-0.136, 0, dt) * (1 - ease(0, 0.34, dt));
+        if (pulse <= 0) return;
+        const j = i * stride,
+          x = frame[j],
+          z = frame[j + 1],
+          y = ground(replay, t, x, z) + 1;
+        const size = Math.min(5, Math.max(1.68, hero(kind)!.height));
+        puff(x, y, z, size * pulse, 1, "#96ff48", 4.6);
+        flash(x, y, z, 48 * pulse, 4.8, false, "#91ff39");
+        for (let j = 0; j < 10; j++) {
+          const phi = j * 2.4,
+            dist = 0.27 + Math.max(0, dt) * 4;
+          puff(
+            x + Math.cos(phi) * dist,
+            y + Math.sin(j * 6.7) * dist,
+            z + Math.sin(phi) * dist,
+            0.156,
+            pulse,
+            "#9eff4a",
+            4,
+          );
+        }
+      });
     for (const b of replay.failures) {
       const age = t - b.time;
       if (age < 0 || age > 6.6) continue;

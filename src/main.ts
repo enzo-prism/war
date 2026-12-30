@@ -1,3 +1,4 @@
+import { autoForm, chapters, dna } from "./omnitrix";
 import { finishes, personal, options } from "./finish";
 import { signature } from "./powers";
 import { beats, labels } from "./clash";
@@ -132,7 +133,7 @@ let map = Math.max(
     maps.findIndex((m) => m.toLowerCase() === query.get("map")),
   ),
   side = 0,
-  units = formation(armies),
+  units = deployment(),
   replay: Replay | undefined,
   time = 0,
   playing = false,
@@ -212,6 +213,30 @@ function photo() {
     }),
   );
 }
+const art = (k: number, side: number) =>
+  k >= 17 ? "/portraits/" + k + ".webp" : "/u" + k + "-" + side + ".webp";
+function counterPick(k: number, enemy: number, slot = 0) {
+  if (k !== 89) return k;
+  return autoForm(
+    { ...profiles[Math.max(0, enemy)], height: hero(enemy)?.height ?? 1.9 },
+    slot,
+  );
+}
+function deployment() {
+  if (!armies.some((a) => a[89])) return formation(armies);
+  const rows = armies.map((row, side) => {
+    const picks = row.slice();
+    const threat = armies[1 - side].reduce(
+      (best, n, j) =>
+        n && (best < 0 || types[j].power > types[best].power) ? j : best,
+      -1,
+    );
+    for (let i = 0; i < row[89]; i++) picks[counterPick(89, threat, i)]++;
+    picks[89] = 0;
+    return picks;
+  }) as Armies;
+  return formation(rows);
+}
 function panel(s: number) {
   return `<section id="army${s}" class="army team${s} ${mobileTeam === s ? "open" : ""}">
  <div class="team-head">${shield(s)}<h2>${names[s]} Army</h2><span class="total">${icon("users")}<b id="count${s}">${sum(armies[s])}</b></span><span class="small">${btn("close-team", "x", "Close army")}</span></div>
@@ -219,7 +244,7 @@ function panel(s: number) {
    order[s]
      .map(
        (k) => `<div class="unit" title="${types[k].role}">
- <img src="/u${k}-${s}.webp" alt=""><span>${types[k].name}</span>
+ <img src="${art(k, s)}" alt=""><span>${types[k].name}</span>
  <div class="stepper">${btn("minus " + s + " " + k, armies[s][k] ? "minus" : "x", "Decrease " + names[s] + " " + types[k].name)}
  <input aria-label="${names[s]} ${types[k].name} quantity" type="number" min="0" max="100" inputmode="numeric" data-side="${s}" data-kind="${k}" value="${armies[s][k]}">
  ${btn("plus " + s + " " + k, "plus", "Increase " + names[s] + " " + types[k].name)}</div></div>`,
@@ -275,7 +300,7 @@ function update(s: number, replace = true) {
   $("#count" + s).innerText = $("#mobile" + s).innerText = String(
     sum(armies[s]),
   );
-  units = formation(armies);
+  units = deployment();
   view.arrange(units);
   validate();
 }
@@ -288,33 +313,67 @@ function show(title: string, html: string) {
   modal.scrollTop = 0;
 }
 
-let category = -1;
+let category = -1,
+  chapter = -1;
+const chapterMembers = () =>
+  members(category).filter(
+    (k) => category !== 9 || chapter < 0 || dna(k)?.chapter === chapter,
+  );
 const members = (group: number) =>
   types.map((_, i) => i).filter((i) => group < 0 || faction(i) === group);
 function library() {
-  category = -1;
+  category = chapter = -1;
   show(
     names[side] + " Army",
     `
  <div class="filters"><nav aria-label="Unit factions">${["All", ...factions].map((name, j) => `<button data-cmd="filter ${j - 1}" aria-pressed="${j === 0}">${name}</button>`).join("")}</nav>
  <label>${icon("search")}<input id="search" type="search" autocomplete="off" aria-label="Search units and abilities" placeholder="Search units or powers"></label></div>
- <div class="library team${side}"></div>
+ <div class="roster-line"><b id="rosterCount" aria-live="polite"></b>
+ <select id="era" aria-label="Ben 10 collection" hidden><option value="-1">All transformations</option>${chapters
+   .slice(0, 15)
+   .map((n, j) => `<option value="${j}">${n}</option>`)
+   .join("")}</select>
+ <span id="hint"></span></div><div class="library team${side}"></div>
  <footer><span id="capacity" role="status"></span><button id="squad" data-cmd="squad" hidden></button><button class="gold" data-cmd="close">Done</button></footer>`,
   );
   modal.classList.add("picker");
   cards();
 }
-function cards(keep = -1) {
+// Open with a mix of collections. Keep the underlying formation and search order stable.
+const spotlight = [89, 17, 37, 47, 57, 27, 67, 77, 87, 95];
+function cards() {
   const box = $(".library");
   const query = $<HTMLInputElement>("#search").value.trim().toLowerCase();
-  const indices = members(category).filter((i) => {
+  const indices = chapterMembers().filter((i) => {
     const u = types[i];
-    return [u.name, u.role, hero(i)?.skill, factions[faction(i)]]
+    return [
+      u.name,
+      u.role,
+      hero(i)?.skill,
+      factions[faction(i)],
+      dna(i)?.id,
+      dna(i) ? "ben 10 " + chapters[dna(i)!.chapter] : "",
+    ]
       .join(" ")
       .toLowerCase()
       .includes(query);
   });
-  const offset = keep >= 0 ? box.scrollTop : 0;
+  $("#era").hidden = category !== 9;
+  $("#rosterCount").textContent =
+    indices.length + (indices.length === 1 ? " fighter" : " fighters");
+  $("#hint").textContent =
+    category === 10
+      ? "Concept art · speculative abilities"
+      : category === 9
+        ? "Pick Ben for an automatic counter, or choose his form."
+        : "Select a fighter to add or remove it.";
+  if (category < 0 && !query)
+    indices.splice(
+      0,
+      indices.length,
+      ...spotlight,
+      ...indices.filter((k) => !spotlight.includes(k)),
+    );
   box.innerHTML =
     indices
       .map((k) => {
@@ -322,24 +381,39 @@ function cards(keep = -1) {
           special = hero(k),
           on = armies[side][k] > 0;
         return `<button data-cmd="pick ${k}" aria-pressed="${on}" style="--energy:${special?.tint ?? "#ae975e"}">
-    <div class="portrait"><img src="/u${k}-${side}.webp" alt="">${on ? icon("check") : ""}</div>
-    <strong>${u.name}</strong><small>${u.hp} HP · ${u.power} DMG</small>
-    <span>${special ? `<b>${special.skill}</b> ` : ""}${u.role}</span></button>`;
+    <div class="portrait ${k >= 17 && k <= 89 ? "cover" : k >= 90 ? "transform" : ""}"><img loading="lazy" decoding="async" src="${art(k, side)}" alt="">${on ? icon("check") : ""}<em>${dna(k) ? chapters[dna(k)!.chapter] : factions[faction(k)]}</em></div>
+    <strong>${u.name}</strong><small>${k === 89 ? "AUTO · COUNTER PICK" : u.hp + " HP　" + u.power + " DMG"}</small>
+    <span>${special ? `<b>${special.skill}</b> ` : ""}${k === 89 ? "The Omnitrix chooses a form to face the strongest enemy." : u.role}</span></button>`;
       })
       .join("") ||
     '<p class="empty">No matching units. Try a different name or ability.</p>';
-  box.scrollTop = offset;
+  box.scrollTop = 0;
+  refresh();
+  updatePicker();
+}
+function updatePicker() {
+  const query = $<HTMLInputElement>("#search").value.trim();
   $("#capacity").textContent = sum(armies[side]) + " / " + cap + " units";
   const squad = $<HTMLButtonElement>("#squad");
-  squad.hidden = category < 1 || !!query;
-  const missing = members(category).filter((i) => !armies[side][i]).length;
-  squad.textContent = missing ? "Add full team" : "Team added";
+  squad.hidden = category < 1 || !!query || (category === 9 && chapter <= 0);
+  const missing = chapterMembers().filter((i) => !armies[side][i]).length;
+  squad.textContent = missing
+    ? category === 9
+      ? "Add collection"
+      : "Add full team"
+    : "Team added";
   squad.disabled = !missing;
-  refresh();
-  if (keep >= 0)
-    box
-      .querySelector<HTMLButtonElement>('[data-cmd="pick ' + keep + '"]')
-      ?.focus({ preventScroll: true });
+}
+function updateCard(k: number) {
+  const card = $<HTMLButtonElement>(`.library [data-cmd="pick ${k}"]`);
+  const picked = armies[side][k] > 0;
+  card.setAttribute("aria-pressed", String(picked));
+  const portrait = card.querySelector(".portrait")!;
+  if (picked) {
+    portrait.insertAdjacentHTML("beforeend", icon("check"));
+    refresh();
+  } else portrait.querySelector("svg")?.remove();
+  updatePicker();
 }
 const battles = [
   ["invincible", 1, 2, 17, 27],
@@ -352,25 +426,18 @@ const battles = [
   ["mercenaries", 8, 8, 87, 88],
   ["relay", 1, 6, 17, 67],
   ["guard", 3, 7, 37, 77],
+  ["omnitrix", 9, 4, 90, 47],
 ] as const;
 const deepLink = query.get("match");
 const linked = battles.findIndex((v) => v[0] === deepLink);
 let featured = linked >= 0 ? linked : 1;
 function matchLabel(idx: number) {
   const [, l, r, a, b] = battles[idx];
+  if (battles[idx][0] === "omnitrix")
+    return `<img alt="" src="${art(a, 0)}">Original ten <b>VS</b> Avengers<img alt="" src="${art(b, 1)}">`;
   if (battles[idx][0] === "relay" || battles[idx][0] === "guard")
-    return `<img alt="" src="/u${a}-0.webp">${a === 17 ? "Aerial" : "Claws"} <b>2 VS 2</b> ${a === 17 ? "Relay" : "Blades"}<img alt="" src="/u${b}-1.webp">`;
-  return (
-    '<img alt="" src="/u' +
-    a +
-    '-0.webp">' +
-    (l === 8 ? types[a].name : factions[l]) +
-    " <b>VS</b> " +
-    (r === 8 ? types[b].name : factions[r]) +
-    ' <img alt="" src="/u' +
-    b +
-    '-1.webp">'
-  );
+    return `<img alt="" src="${art(a, 0)}">${a === 17 ? "Aerial" : "Claws"} <b>2 VS 2</b> ${a === 17 ? "Relay" : "Blades"}<img alt="" src="${art(b, 1)}">`;
+  return `<img alt="" src="${art(a, 0)}">${l === 8 ? types[a].name : factions[l]} <b>VS</b> ${r === 8 ? types[b].name : factions[r]}<img alt="" src="${art(b, 1)}">`;
 }
 let duel = [77, 84];
 function arena() {
@@ -398,14 +465,15 @@ function arena() {
   );
   const reports = modal.querySelectorAll<HTMLElement>(".report");
   function inspect() {
-    for (const [i, k] of duel.entries()) {
-      const unit = types[k],
-        enemy = duel[1 - i],
+    for (const [i, selected] of duel.entries()) {
+      const k = counterPick(selected, duel[1 - i]),
+        unit = types[k],
+        enemy = counterPick(duel[1 - i], selected),
         rule = matchup(k, enemy),
         special = hero(k);
       const sig = signature(k);
       reports[i].innerHTML =
-        `<img src="/u${k}-${i}.webp" alt=""><small>${unit.hp} HP · ${unit.power} DMG · ${unit.range} m reach</small><b>${special?.skill ?? unit.name}</b><p>${unit.role}</p>${sig ? "<b>" + sig.name + "</b><p>" + sig.note + "</p>" : ""}<details class="moves"><summary>Combat moves (3)</summary>${arsenal[k].map((m) => `<b>${m.name}</b><p>${tactics[m.tactic]}</p>`).join("")}</details><details class="moves"><summary>Finishers (${options(k, enemy, 0).length})</summary>${options(
+        `<img src="${art(k, i)}" alt="">${selected === 89 ? "<b>Omnitrix → " + unit.name + "</b>" : ""}<small>${unit.hp} HP · ${unit.power} DMG · ${unit.range} m reach</small><b>${special?.skill ?? unit.name}</b><p>${unit.role}</p>${sig ? "<b>" + sig.name + "</b><p>" + sig.note + "</p>" : ""}<details class="moves"><summary>Combat moves (3)</summary>${arsenal[k].map((m) => `<b>${m.name}</b><p>${tactics[m.tactic]}</p>`).join("")}</details><details class="moves"><summary>Finishers (${options(k, enemy, 0).length})</summary>${options(
           k,
           enemy,
           0,
@@ -441,22 +509,24 @@ function togglePreset(idx = featured, custom = false) {
     for (const s of [0, 1]) {
       order[s] = custom
         ? [duel[s]]
-        : battles[idx][0] === "guard"
-          ? s
-            ? [77, 88]
-            : [37, 51]
-          : battles[idx][0] === "relay"
+        : battles[idx][0] === "omnitrix" && !s
+          ? members(9).filter((k) => dna(k)?.chapter === 1)
+          : battles[idx][0] === "guard"
             ? s
-              ? [67, 76]
-              : [17, 27]
-            : battles[idx][0] === "mercenaries"
-              ? [Number(battles[idx][s + 3])]
-              : members(Number(battles[idx][s + 1]));
+              ? [77, 88]
+              : [37, 51]
+            : battles[idx][0] === "relay"
+              ? s
+                ? [67, 76]
+                : [17, 27]
+              : battles[idx][0] === "mercenaries"
+                ? [Number(battles[idx][s + 3])]
+                : members(Number(battles[idx][s + 1]));
       armies[s] = types.map((_, i) => Number(order[s].includes(i)));
     }
   }
   mobileTeam = -1;
-  units = formation(armies);
+  units = deployment();
   view.arrange(units);
   paint();
 }
@@ -782,7 +852,7 @@ document.addEventListener("click", (e) => {
       if (replay) play(false);
       show(
         "How to play",
-        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix ${types.length} types, or roll the dice for a surprise army. Search by name or power. Select a faction to add every member at once. Matchups opens full-team battles or lets you compare any two opponents and load a duel. The cards show base damage before counters, buffs and dodges. Strong characters use their usual forms, without one-off power boosts. Cross-universe scaling is estimated. Restore armies brings back your earlier lineup. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press V or tap the tracked portrait for a close-up. Repeat to cycle living fighters. In close-up, the Star Wars and Mercenary portraits show the current combat state. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Next finisher (X) frames the killing strike and briefly slows contact at 1×. Pause first to stop just before impact. The result screen replays the last finisher at half speed. Next move (K) follows a fighter through an individual technique. Pause first to inspect its release. Next combo (J) tracks the next exchange, including team attacks and rescues. Next impact (I) moves the camera to a collapse or explosion. Pause first to inspect the impact frame. C returns to the cinematic camera. Press G for graphics presets, exposure and focus blur. Press P to pause and capture a clean PNG. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
+        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix ${types.length} types, or roll the dice for a surprise army. Search by name or power. Choose Ben 10 to browse transformations by collection. Ben Tennyson selects a counter on deployment. Pick a specific form to lock it in for the fight. Archive designs have speculative powers. Select a faction to add every member at once. Matchups opens full-team battles or lets you compare any two opponents and load a duel. The cards show base damage before counters, buffs and dodges. Strong characters use their usual forms, without one-off power boosts. Cross-universe scaling is estimated. Restore armies brings back your earlier lineup. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press V or tap the tracked portrait for a close-up. Repeat to cycle living fighters. In close-up, the Star Wars and Mercenary portraits show the current combat state. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Next finisher (X) frames the killing strike and briefly slows contact at 1×. Pause first to stop just before impact. The result screen replays the last finisher at half speed. Next move (K) follows a fighter through an individual technique. Pause first to inspect its release. Next combo (J) tracks the next exchange, including team attacks and rescues. Next impact (I) moves the camera to a collapse or explosion. Pause first to inspect the impact frame. C returns to the cinematic camera. Press G for graphics presets, exposure and focus blur. Press P to pause and capture a clean PNG. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
       );
       break;
     case "close":
@@ -863,6 +933,8 @@ document.addEventListener("click", (e) => {
       break;
     case "filter":
       category = s;
+      chapter = -1;
+      $<HTMLSelectElement>("#era").value = "-1";
       modal
         .querySelectorAll("[data-cmd^=filter]")
         .forEach((el, i) =>
@@ -871,7 +943,7 @@ document.addEventListener("click", (e) => {
       cards();
       break;
     case "squad": {
-      const add = members(category).filter((i) => !armies[side][i]);
+      const add = chapterMembers().filter((i) => !armies[side][i]);
       if (add.length + sum(armies[side]) > cap) {
         $("#capacity").textContent = "Need " + add.length + " open slots";
         break;
@@ -896,7 +968,7 @@ document.addEventListener("click", (e) => {
         break;
       }
       update(side);
-      cards(s);
+      updateCard(s);
       $("#army" + side + " .rows").scrollTop = 9999;
       break;
     }
@@ -931,6 +1003,11 @@ function notice() {
 }
 document.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
+  if (el.id === "era") {
+    chapter = Number(el.value);
+    cards();
+    return;
+  }
   if (el.id === "search") {
     cards();
     return;
@@ -1070,8 +1147,7 @@ function tick(now: number) {
       if (badge.dataset.tracked !== String(tracked)) {
         badge.dataset.tracked = String(tracked);
         badge.className = "team" + side;
-        $<HTMLImageElement>("#tracked img").src =
-          "/u" + kind + "-" + side + ".webp";
+        $<HTMLImageElement>("#tracked img").src = art(kind, side);
         $("#tracked b").textContent = names[side] + " " + unit.name;
       }
       badge.classList.toggle("close", view.close());
@@ -1121,7 +1197,7 @@ function tick(now: number) {
         (hp ? hp + " / " + unit.hp + " HP" : "Fallen") +
         " · " +
         (state ||
-          (kind >= 77 && view.close()
+          (kind >= 77 && kind < 89 && view.close()
             ? weaponState(
                 kind,
                 tracked,

@@ -19,9 +19,9 @@ function battle(a: string[], b: string[], seed = 72) {
   return { r, units, powers: r.hits.map((h) => h.combo || h.event) };
 }
 test("full factions and the mercenary duo have distinct playable members and complete counter data", () => {
-  assert.equal(types.length, 89);
-  assert.equal(new Set(cast.map((s) => s.id)).size, 72);
-  assert.equal(new Set(cast.map((s) => s.skill)).size, 72);
+  assert.equal(types.length, 245);
+  assert.equal(new Set(cast.map((s) => s.id)).size, 228);
+  assert.equal(new Set(cast.map((s) => s.skill)).size, 228);
   assert.equal(types.filter((_, k) => faction(k) === 8).length, 2);
   for (let i = 1; i <= 7; i++)
     assert.equal(types.filter((_, k) => faction(k) === i).length, 10);

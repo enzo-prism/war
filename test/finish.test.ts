@@ -18,7 +18,7 @@ const duel = (l: number, r: number, seed = 2223) => {
   const replay = simulate(units, seed);
   return { units, replay, sheet: score(replay, units) };
 };
-test("all 89 unit types have multiple finish options and all finishers are reachable", () => {
+test("all 245 unit types have multiple finish options and all finishers are reachable", () => {
   const found = new Set<string>();
   let deaths = 0,
     executions = 0;

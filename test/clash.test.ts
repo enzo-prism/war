@@ -21,7 +21,7 @@ test("the full roster has separate signature timings and target responses", () =
     for (const b of profiles)
       assert.ok(Object.values(s.resolve(b)).every(Number.isFinite));
   }
-  assert.equal(names.size, 72);
+  assert.equal(names.size, 228);
   assert.ok(signature(45)!.resolve(profiles[46]).lift);
   assert.ok(!signature(45)!.resolve(profiles[50]).lift);
   assert.ok(signature(56)!.resolve(profiles[50]).dash);
