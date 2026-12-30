@@ -29,6 +29,11 @@ export function seams(source: T.BufferGeometry, k: number) {
     if (k === 5 || k === 11) region = y > 0.58 ? 1 : Math.abs(x) > 0.31 ? 2 : 0;
     else if (k === 10) region = Math.abs(x) > 0.185 ? 2 : 0;
     else if ([3, 9, 16, 17].includes(k)) region = y < 0.27 ? 3 : 0;
+    else if (
+      (k === 15 && x < -0.18) ||
+      (k === 4 && (x < -0.173 || (x < -0.065 && z < -0.128)))
+    )
+      region = 2;
     else if (y > 0.86) region = 1;
     else if (Math.abs(x) > (k === 8 ? 0.145 : 0.109) && y > 0.32) region = 2;
     else if (y < 0.345) region = 3;
@@ -108,6 +113,7 @@ export function rig(
     tint=.21+.32*wing;
   }else if(kind==3||kind==9||kind==17){
     float limb=1.-smoothstep(.27,.47,v.y);
+    if(kind==3&&v.x<-.06)limb*=1.-smoothstep(.08,.18,v.z);
     v.yz=vec2(.36,0.)+turn(side*sign(v.z)*stride*limb*.49)*(v.yz-vec2(.36,0.));
     v.y+=run*limb*abs(sin(walk))*.044;
     if(kind==3)v.z+=swing*.11*smoothstep(.59,.94,v.y);
@@ -137,6 +143,21 @@ export function rig(
     v.y+=idle*.005*smoothstep(.5,.81,v.y);
     tint=.69*arm*(1.-smoothstep(.053,.079,abs(v.y-.697)));
   }
+  // Keep equipment extending beyond a hand in its grip's local frame.
+  if(kind==4){
+    vec3 rest=position/${h};
+    float grip=max(1.-smoothstep(-.184,-.119,rest.x),
+                   (1.-smoothstep(-.152,-.093,rest.z))*(1.-smoothstep(-.083,-.039,rest.x)));
+    vec3 club=rest;
+    club.yz=vec2(.718,0.)+turn(-.33+1.17*swing-.125*stride)*(rest.yz-vec2(.718,0.));
+    v=mix(v,club,grip);
+  }else if(kind==15){
+    vec3 spear=position/${h};
+    float grip=1.-smoothstep(-.183,-.122,spear.x);
+    spear.yz=vec2(.557,0.)+turn(.36+1.087*swing)*(spear.yz-vec2(.557,0.));
+    spear.z+=swing*.208;
+    v=mix(v,spear,grip);
+  }
   if(age>0.&&seed<0.){
     vec3 rest=position/${h};
     vec3 hip0=vec3(0.,.462,0.), chest0=vec3(0.,.798,0.);
@@ -157,7 +178,7 @@ export function rig(
     }
     fallen.y=max(.009,fallen.y);
     v=mix(v,fallen,smoothstep(0.,.128,age));
-  }else if(age>0.&&boneId>0.){
+  }else if(age>0.&&boneId>0.&&(kind==5||kind==11||kind==10)){
     bool machine=kind==5||kind==11;
     float a=seed*23.71+boneId*1.69;
     float part=floor(boneId*.5);
@@ -171,8 +192,13 @@ export function rig(
      float t=min(1.2,age);
      float lift=max(0.,5.89*t-4.905*t*t);
      v.x+=cos(a)*t*1.34;
-     v.y+=sin(a)*t*.89;
-     v.z+=machine?lift*.643:lift*.53;
+     if(machine){
+       v.y=mix(v.y,.093,smoothstep(.68,1.2,t))+lift*.56;
+       v.z+=sin(a)*t*.89;
+     }else{
+       v.y+=sin(a)*t*.89;
+       v.z+=lift*.53;
+     }
     }
   }
   vec3 transformed=v*${h};

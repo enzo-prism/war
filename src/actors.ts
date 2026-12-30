@@ -190,7 +190,8 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
                     ? 0.28
                     : 0) -
           collapse * (machine ? 0.22 : 1.09);
-        const tilt = collapse * (machine ? -0.16 : -1.519);
+        const sideFall = k === 3 || k === 9 || k === 8;
+        const tilt = collapse * (machine ? -0.16 : sideFall ? -0.06 : -1.519);
         const lean = dragon
           ? 0.22 * attack
           : k === 8
@@ -208,14 +209,16 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         base.position.set(
           x + lunge * Math.sin(yaw),
           bob * (1 - collapse) +
-            collapse * pivotHeight +
+            collapse * (sideFall ? 0.302 : pivotHeight) +
             lift * (machine ? 0.22 : 1),
           z + lunge * Math.cos(yaw),
         );
         base.rotation.set(
           tilt + lean - hit * 0.139,
           yaw + collapse * Math.sin(i) * 0.6 + (k === 14 ? attack * 3.17 : 0),
-          Math.sin(i * 16) * collapse * 0.36 + (dragon ? idle * 0.125 : 0),
+          (sideFall ? (i % 2 ? 1.52 : -1.52) : Math.sin(i * 16) * 0.36) *
+            collapse +
+            (dragon ? idle * 0.125 : 0),
           "YXZ",
         );
         if (dead && ragdoll) {
