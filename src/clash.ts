@@ -50,8 +50,27 @@ export type Wreck = {
   victim?: number;
 };
 export type Dent = { time: number; x: number; z: number; r: number };
-export type Move = "hurl" | "dive" | "slam" | "riposte" | "reversal";
+export type Move =
+  | "catch"
+  | "rush"
+  | "flurry"
+  | "check"
+  | "rebound"
+  | "crusher"
+  | "sweep"
+  | "hurl"
+  | "dive"
+  | "slam"
+  | "riposte"
+  | "reversal";
 export const labels = {
+  catch: "Catch the return",
+  rush: "Forearm rush",
+  flurry: "Sky barrage",
+  check: "Inside counter",
+  rebound: "Boot breakaway",
+  crusher: "Meteor driver",
+  sweep: "Shoulder wheel",
   hurl: "Power throw",
   dive: "Aerial takedown",
   slam: "Overhead slam",
@@ -155,7 +174,7 @@ export function plan(
   const bothFly = a.profile.flyer && b.profile.flyer;
   const air =
     a.profile.flyer && (round % 2 === 0 || roll < 0.35) && !b.profile.cyber;
-  const kind: Move = counter
+  let kind: Move = counter
     ? "riposte"
     : air
       ? bothFly && roll < 0.32
@@ -164,13 +183,36 @@ export function plan(
       : round % 3 === 1 || a.kind === 8 || a.kind === 34
         ? "slam"
         : "hurl";
+  const id = a.profile.id;
+  if (!counter && !b.profile.cyber && !b.profile.heavy) {
+    const peer = b.stat.range < 5 && b.stat.r <= a.stat.r * 1.58;
+    if (id === "nolan" && peer && round > 0)
+      kind = round % 2 ? "check" : "catch";
+    else if (id === "nolan" && bothFly && roll > 0.66) kind = "catch";
+    else if (id === "mark" && peer && kind !== "reversal" && roll > 0.45)
+      kind = "rush";
+    else if (id === "beast" && peer && round % 2 === 0) kind = "rebound";
+    else if (
+      ["hulk", "allen", "conquest", "4", "gda"].includes(id) &&
+      round % 2 === 1
+    )
+      kind = "crusher";
+    else if (
+      ["lucan", "kregg", "vidor", "arthur", "peter"].includes(id) &&
+      peer &&
+      round % 2 === 0
+    )
+      kind = "sweep";
+    else if (peer && kind === "dive" && bothFly && roll > 0.5) kind = "flurry";
+    else if (peer && kind === "hurl" && roll < 0.5) kind = "sweep";
+  }
   const hand = roll < 0.5 ? -1 : 1;
   const reach = Math.max(0.74, a.stat.r * 0.96 + b.stat.r * 0.79);
   let yaw = angle + hand * 0.39,
     site = -1,
     distance = 5.5,
     best = Infinity;
-  if (kind === "dive" || kind === "hurl") {
+  if (["dive", "hurl", "catch", "rush", "flurry", "sweep"].includes(kind)) {
     sites.forEach((s, i) => {
       if (broken.has(i) || s.h < 3) return;
       const d = Math.hypot(s.x - a.x, s.z - a.z);
@@ -184,7 +226,8 @@ export function plan(
     });
   }
   if (site < 0 && Math.hypot(a.x, a.z) > 8) yaw = Math.atan2(-a.x, -a.z);
-  if (kind === "slam") distance = reach + 0.72;
+  if (kind === "check" || kind === "rebound") distance = reach + 3.6;
+  if (kind === "slam" || kind === "crusher") distance = reach + 0.72;
   if (kind === "reversal") distance = reach + 2.16;
   const height = hero(a.kind)?.height ?? (a.kind === 4 ? 3.58 : 1.85);
   const target = hero(b.kind)?.height ?? (b.kind === 4 ? 3.58 : 1.85);
@@ -193,7 +236,7 @@ export function plan(
     to: b.i,
     kind,
     start: tick / hz,
-    end: (tick + (counter ? 8 : air ? 27 : kind === "slam" ? 16 : 19)) / hz,
+    end: (tick + lengths[kind]) / hz,
     ax: a.x,
     az: a.z,
     bx: b.x,
@@ -208,23 +251,80 @@ export function plan(
     site,
     rise: 4.8 + roll * 1.7,
     lift: Math.max(0.12, height * 0.81 - target * 0.61),
-    carry: air ? Math.max(0, distance - reach - 5.6) : 0,
+    carry: airborne(kind) ? Math.max(0, distance - reach - 5.6) : 0,
   };
 }
-export const releaseAt = (kind: Move) =>
-  kind === "riposte"
-    ? 0.39
-    : kind === "hurl"
-      ? 0.46
-      : kind === "slam"
-        ? 0.58
-        : 0.71;
+export const lengths: Record<Move, number> = {
+  dive: 27,
+  reversal: 27,
+  slam: 16,
+  hurl: 19,
+  riposte: 8,
+  catch: 29,
+  rush: 24,
+  flurry: 34,
+  check: 19,
+  rebound: 21,
+  crusher: 23,
+  sweep: 22,
+};
+const releases: Record<Move, number> = {
+  dive: 0.71,
+  reversal: 0.71,
+  slam: 0.58,
+  hurl: 0.46,
+  riposte: 0.39,
+  catch: 0.68,
+  rush: 0.66,
+  flurry: 0.755,
+  check: 0.6,
+  rebound: 0.61,
+  crusher: 0.72,
+  sweep: 0.59,
+};
+export const airborne = (kind: Move) =>
+  ["dive", "reversal", "flurry", "rush", "catch"].includes(kind);
+export const releaseAt = (kind: Move) => releases[kind];
+type Beat = { tick: number; mult: number; reverse?: boolean; name: string };
+export const beats: Partial<Record<Move, Beat[]>> = {
+  catch: [
+    { tick: 13, mult: 0.21, name: "Shoulder catch" },
+    { tick: 19, mult: 0.26, name: "Slingshot" },
+  ],
+  rush: [
+    { tick: 7, mult: 0.19, name: "Forearm check" },
+    { tick: 15, mult: 0.32, name: "Guard burst" },
+  ],
+  flurry: [
+    { tick: 7, mult: 0.16, name: "Rising cross" },
+    { tick: 12, mult: 0.12, reverse: true, name: "Midair hook" },
+    { tick: 17, mult: 0.16, name: "Rib strike" },
+    { tick: 21, mult: 0.19, name: "Uppercut" },
+    { tick: 26, mult: 0.27, name: "Hammer blow" },
+  ],
+  check: [
+    { tick: 6, mult: 0.19, reverse: true, name: "Jaw hook" },
+    { tick: 11, mult: 0.41, name: "Rib counter" },
+  ],
+  rebound: [
+    { tick: 6, mult: 0.17, name: "Wrist trap" },
+    { tick: 13, mult: 0.45, name: "Boot drive" },
+  ],
+  sweep: [
+    { tick: 8, mult: 0.23, name: "Collar lift" },
+    { tick: 13, mult: 0.31, name: "Hip throw" },
+  ],
+  crusher: [
+    { tick: 7, mult: 0.32, name: "Launcher" },
+    { tick: 16, mult: 0.45, name: "Double hammer" },
+  ],
+};
 export function stage(e: Exchange, t: number) {
   const p = clamp((t - e.start) / (e.end - e.start)),
     r = releaseAt(e.kind);
   const wind = smooth(p / r),
     letGo = clamp((p - r) / (1 - r));
-  const air = e.kind === "dive" || e.kind === "reversal";
+  const air = airborne(e.kind);
   const lift = smooth(p / (air ? 0.4 : r * 0.77));
   const reverse = e.kind === "reversal",
     slip = e.kind === "riposte";
@@ -260,6 +360,71 @@ export function stage(e: Exchange, t: number) {
     bMove = e.reach + 0.56 * travel;
     aHeight += 0.78 * Math.sin(Math.PI * letGo);
   } else if (air) aMove = 0.52 * travel;
+  // Resolve both roots in one local frame. Use the same sampled paths
+  // for impacts, scenery sweeps, tracking cameras and the replay.
+  if (beats[e.kind]) {
+    let side = 0,
+      offset = 0;
+    const arc = Math.sin(letGo * Math.PI);
+    const pulse = (at: number, span: number) =>
+      Math.max(0, 1 - Math.abs(p * lengths[e.kind] - at) / span) ** 2;
+    switch (e.kind) {
+      case "catch": {
+        const loop = smooth((p - 0.06) / 0.43) * Math.PI * 2;
+        side = e.hand * Math.sin(loop) * 2.23;
+        offset = (Math.cos(loop) - 1) * 1.73;
+        bHeight += Math.sin(loop) * 0.6;
+        aHeight *= 0.74;
+        bHeight *= 0.74;
+        break;
+      }
+      case "flurry":
+        aHeight += 0.54 * pulse(12, 4);
+        bHeight += 0.74 * pulse(8, 4) + 1.22 * pulse(22, 4);
+        bMove += 0.64 * pulse(8, 4) + 0.48 * pulse(18, 3) + 0.58 * pulse(22, 4);
+        side = e.hand * Math.sin(4 * Math.PI * p) * 0.36 * (1 - letGo);
+        break;
+      case "rush":
+        aHeight *= 0.52;
+        bHeight *= 0.52;
+        bMove += pulse(8, 5) * 0.87;
+        aMove += 0.62 * travel;
+        break;
+      case "sweep": {
+        const turn = Math.PI * 2 * smooth((p - 0.08) / 0.51);
+        side = Math.sin(turn) * e.reach * e.hand;
+        offset = (Math.cos(turn) - 1) * e.reach;
+        bHeight += 0.76 * Math.sin(wind * Math.PI) + 0.92 * arc;
+        break;
+      }
+      case "crusher":
+        aHeight += 1.27 * smooth((p - 0.32) / 0.41) * drop;
+        bHeight += 2.35 * smooth((p - 0.21) / 0.32) * (1 - letGo);
+        bMove -= 0.21 * Math.sin(wind * Math.PI);
+        break;
+      case "check":
+        bHeight = 0.37 * arc;
+        bMove -= 0.22 * pulse(11, 5);
+        aMove -= 0.13 * pulse(6, 3);
+        break;
+      case "rebound":
+        aMove = -1.56 * travel;
+        aHeight += 0.68 * arc;
+        bHeight += 0.64 * arc;
+        break;
+    }
+    return {
+      p,
+      letGo,
+      lock,
+      ax: ax + dx * aMove,
+      az: az + dz * aMove,
+      bx: lerp(e.bx, ax + dx * (bMove + offset) + dz * side, lock),
+      bz: lerp(e.bz, az + dz * (bMove + offset) - dx * side, lock),
+      ay: Math.max(0, aHeight),
+      by: Math.max(0, bHeight),
+    };
+  }
   if (slip) {
     const cut = arc * e.hand * (e.reach + 0.37);
     const lunge = smooth((p - 0.18) / 0.64);

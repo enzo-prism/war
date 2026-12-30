@@ -1,6 +1,9 @@
+import { sampleFight } from "./choreography";
+import { injuries, record, width } from "./damage";
+import { preparePortraits } from "./portrait";
 import { drape } from "./cloth";
 import { ground } from "./ground";
-import { stage } from "./clash";
+import { stage, airborne, beats } from "./clash";
 import { hero } from "./cast";
 import { champion } from "./champions";
 import { championRig } from "./championRig";
@@ -253,7 +256,7 @@ export function stance(
       reverse = pair.kind === "reversal",
       slip = pair.kind === "riposte";
     const tossed = carrier === reverse,
-      air = pair.kind === "dive" || reverse;
+      air = airborne(pair.kind);
     const hold = lock * (1 - ease(0.0, 0.52, letGo));
     const swing = Math.sin(p * Math.PI);
     const drop = ease(0, 0.31, letGo) * (1 - ease(0.69, 1, letGo));
@@ -277,16 +280,39 @@ export function stance(
         ? Math.max((carrier ? 0 : 0.54) * hold, ease(0, 0.15, letGo)) * fade
         : 0;
       brace = !carrier && air ? (1 - ease(0.36, 0.55, p)) * lock : 0;
-      const tumble = tossed ? ease(0, 1, letGo) * Math.PI * 2 * pair.hand : 0;
+      const turns =
+        pair.kind === "crusher"
+          ? 1.5
+          : pair.kind === "sweep"
+            ? 1.57
+            : pair.kind === "check" || pair.kind === "rebound"
+              ? 0.12
+              : pair.kind === "rush"
+                ? 0.32
+                : 2;
+      const tumble = tossed
+        ? (ease(0, 1, letGo) * turns +
+            (1 - fade) * (2 * Math.round(turns / 2) - turns)) *
+          Math.PI *
+          pair.hand
+        : 0;
       const smash = ease(0.69, 0.99, letGo);
       const hook = air ? ease(0.21, 0.33, p) * (1 - ease(0.34, 0.44, p)) : 0;
-      const pitch = tossed
+      let pitch = tossed
         ? -0.37 * hold - 0.67 * punch - 1.34 * drop - 1.46 * smash
         : 0.24 * hold + 0.52 * drop - 0.56 * hoist + 0.39 * punch - 0.45 * hook;
+      if (beats[pair.kind]) {
+        pitch *= tossed ? 0.69 : 0.36;
+        if (pair.kind === "crusher" && tossed)
+          pitch -= 1.63 * ease(0.29, 0.58, p) * (1 - letGo);
+        if (pair.kind === "catch" && tossed)
+          pitch += 0.82 * ease(0.04, 0.13, p) * (1 - ease(0.31, 0.46, p));
+        if (pair.kind === "check" && !tossed) pitch = 0;
+      }
       const roll = tossed
         ? pair.hand * (hold * 0.38 + drop * 1.26)
         : pair.hand * 0.26 * swing;
-      const dip = tossed ? height * 0.36 * smash : 0.052;
+      const dip = tossed ? height * 0.32 * smash : 0.012;
       const weight = 1 - Math.min(1, a);
       base.rotation.set(
         base.rotation.x * weight + pitch * fade + tumble,
@@ -354,6 +380,7 @@ type Group = {
   kind: number;
   side: number;
   ids: number[];
+  incidents?: T.DataTexture;
   poses?: T.DataTexture;
   body?: T.InstancedMesh;
   far?: T.InstancedMesh;
@@ -403,6 +430,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
     if (!groups.has(id)) groups.set(id, { kind, side, ids: [] });
     groups.get(id)!.ids.push(i);
   });
+  const clock = { value: 0 };
   const ready = Promise.all(
     [...groups.values()].map(async (group) => {
       const { kind: k, side, ids } = group;
@@ -414,9 +442,19 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         T.FloatType,
       ));
       poses.needsUpdate = true;
+      const incidents = (group.incidents = new T.DataTexture(
+        new Float32Array(ids.length * 4 * width),
+        width,
+        ids.length,
+        T.RGBAFormat,
+        T.FloatType,
+      ));
+      incidents.needsUpdate = true;
       const spec = hero(k);
       async function mesh(type: number, distant = false) {
         if (spec) {
+          await preparePortraits();
+          if (disposed) return;
           const geo = champion(k, distant);
           for (const name of [
             "movement",
@@ -444,8 +482,8 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
             depthPacking: T.RGBADepthPacking,
             side: T.DoubleSide,
           });
-          championRig(mat, poses);
-          championRig(depth, poses);
+          championRig(mat, poses, clock, incidents);
+          championRig(depth, poses, clock, incidents);
           const mesh = new T.InstancedMesh(geo, mat, ids.length);
           mesh.customDepthMaterial = depth;
           mesh.frustumCulled = false;
@@ -467,8 +505,8 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         const depth = new T.MeshDepthMaterial({
           depthPacking: T.RGBADepthPacking,
         });
-        rig(mat, type, side, poses);
-        rig(depth, type, side, poses);
+        rig(mat, type, side, poses, incidents);
+        rig(depth, type, side, poses, incidents);
         const m = new T.InstancedMesh(geo, mat, ids.length);
         m.customDepthMaterial = depth;
         m.castShadow = m.receiveShadow = true;
@@ -505,6 +543,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
     projection = new T.Matrix4(),
     bound = new T.Sphere();
   function pose(time: number, replay?: Replay, camera?: T.PerspectiveCamera) {
+    clock.value = time;
     if (camera) {
       camera.updateMatrixWorld();
       frustum.setFromProjectionMatrix(
@@ -516,12 +555,14 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
     }
     const total = [0, 0];
     const sheet = replay ? score(replay, units) : null;
+    const scars = replay ? injuries(replay, units) : undefined;
     occlusion.count = 0;
     circles.forEach((m) => (m.count = 0));
     for (const {
       kind: k,
       ids,
       poses,
+      incidents,
       body,
       far,
       gear,
@@ -529,6 +570,30 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
       driver,
       side,
     } of groups.values()) {
+      if (incidents) {
+        const data = incidents.image.data as unknown as Float32Array;
+        if (scars && sheet)
+          for (const [j, i] of ids.entries()) {
+            const off = j * width * 4;
+            record(scars[i], time, data, off);
+            const e = sheet.pairs[i].find(
+              (p) => p.start <= time && time < (p.abort ?? p.end + 0.19),
+            );
+            if (e) {
+              const other = units[e.to].kind;
+              sampleFight(
+                e,
+                time,
+                i,
+                data,
+                off + 36,
+                !!hero(other)?.flight && types[other].range < 5,
+              );
+            }
+          }
+        else data.fill(0);
+        incidents.needsUpdate = true;
+      }
       const parts = [body, horse, driver, gear];
       const all = far ? [...parts, far] : parts;
       for (const m of all) if (m) m.count = 0;
@@ -572,7 +637,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
           camera &&
           spec &&
           base.position.distanceToSquared(camera.position) >
-            (spec.height * (units.length > 65 ? 6.1 : 9.1)) ** 2
+            (spec.height * (units.length > 65 ? 3.35 : 8.15)) ** 2
             ? far
             : body;
         parts[0] = selected;
@@ -684,7 +749,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
             part.geometry.attributes.action.setXYZW(
               row,
               alt > 0 ? -alt : death,
-              dead && ragdoll ? -1 - slot : i,
+              dead && ragdoll ? -1 - slot : spec ? slot + 1 : i,
               spec
                 ? replay
                   ? 1 -
@@ -725,7 +790,10 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
     pose,
     dispose() {
       disposed = true;
-      for (const g of groups.values()) g.poses?.dispose();
+      for (const g of groups.values()) {
+        g.poses?.dispose();
+        g.incidents?.dispose();
+      }
       for (const m of [
         occlusion,
         ...circles,

@@ -1,3 +1,4 @@
+import { airborne } from "./clash.ts";
 import { hero } from "./cast";
 import * as T from "three";
 import { type Replay, type Fighter, types, stride, hz } from "./battle";
@@ -148,12 +149,11 @@ export function direct(
           (1 - ease(stop + 0.22, stop + 0.83, t));
       const a = body(e.from, t),
         b = body(e.to, t);
-      const released =
-        e.kind === "dive"
-          ? ease(0.57, 1, u)
-          : e.kind === "hurl"
-            ? ease(0.34, 0.96, u)
-            : 0;
+      const released = airborne(e.kind)
+        ? ease(0.57, 1, u)
+        : ["hurl", "sweep", "check", "rebound"].includes(e.kind)
+          ? ease(0.34, 0.96, u)
+          : 0;
       const mid = a.clone().lerp(b, 0.5 + 0.24 * released);
       const side = Math.atan2(
         camera.position.x - aim.x,
@@ -171,15 +171,26 @@ export function direct(
             hero(units[i].kind)?.height ?? (units[i].kind === 4 ? 3.6 : 1.94),
         ),
       );
+      const intimate = (1 - ease(0.39, 0.72, u)) * ease(-0.1, 0.14, u);
       const focus =
-        Math.max(h * 2.33, 5.4) + released * (wide ? 9 : 4.6) + (wide ? 2 : 0);
+        Math.max(
+          h * (2.27 - 0.52 * intimate),
+          4.9 - 1.21 * intimate,
+          a.distanceTo(b) * (wide ? 2.31 : 1.08) + 1.9,
+        ) +
+        released * (wide ? 3.2 : 1.3) +
+        (wide ? 2 : 0);
+      mid.y += h * 0.093 * intimate;
+
       const v = camera.position.clone().sub(aim);
       const ang = side + r * shortest;
       const d = Math.hypot(v.x, v.z) * (1 - r) + focus * r;
       aim.lerp(mid, r);
       camera.position.set(
         aim.x + Math.sin(ang) * d,
-        aim.y + v.y * (1 - r) + r * (0.71 + focus * 0.106 + released * 3.1),
+        aim.y +
+          v.y * (1 - r) +
+          r * (0.65 + focus * 0.087 + released * 2.65 - intimate * 0.81),
         aim.z + Math.cos(ang) * d,
       );
     }

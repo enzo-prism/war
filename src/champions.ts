@@ -1,3 +1,4 @@
+import { torso, fist } from "./anatomy";
 import { atlasModel } from "./atlasModels";
 import * as T from "three";
 import { hero, faction } from "./cast.ts";
@@ -147,19 +148,15 @@ function build(k: number, distant: boolean) {
     d = slim ? 0.155 : 0.186,
     waist = id === "lucan" ? 0.267 : slim ? 0.131 : cecil ? 0.195 : 0.179;
   const breast = mark ? gold : immortal ? gold : suit;
-  g.shell(
+  torso(
+    g,
     mark || immortal ? navy : suit,
-    [
-      [0.935, 0.127 * b, 0.096],
-      [1.03, waist * b, 0.142],
-      [1.155, waist * b, 0.132],
-      [1.285, (w - 0.053) * b, d * 0.91],
-      [1.485, w * b, d],
-      [1.551, w * b, 0.141],
-      [1.605, w * 0.72 * b, 0.116],
-      [1.646, 0.103, 0.086],
-    ],
-    20,
+    breast,
+    b,
+    w * b,
+    d,
+    waist * b,
+    slim,
   );
   g.egg(legs, 0, 0.956, 0, 0.204 * b, 0.146, 0.14);
   g.shell(cecil ? suit : accent, [
@@ -174,55 +171,19 @@ function build(k: number, distant: boolean) {
         ? gold
         : immortal
           ? gold
-          : armor
-            ? accent
-            : suit,
+          : nolan
+            ? red
+            : armor
+              ? accent
+              : suit,
     [0, 1.55, 0],
-    [0, 1.778, 0],
-    0.117 * b,
-    0.085 * b,
+    [0, nolan ? 1.718 : 1.75, 0],
+    0.096 * b,
+    0.075 * b,
     16,
   );
   if (id === "lucan") g.egg(suit, 0, 1.225, 0.035, 0.26 * b, 0.266, 0.197);
-  if (!cecil && !slim && !mark && !immortal && !nolan)
-    for (let i = 0; i < 3; i++)
-      for (const s of [-1, 1]) {
-        g.egg(
-          breast,
-          s * 0.055 * b,
-          1.312 - i * 0.081,
-          d * 0.74,
-          0.069 * b,
-          0.054,
-          0.029,
-        );
-      }
   for (const s of [-1, 1]) {
-    if (!cecil)
-      g.egg(
-        breast,
-        s * w * b * 0.444,
-        1.463,
-        0.089,
-        w * b * 0.52,
-        slim ? 0.093 : 0.127,
-        d * 0.58,
-        0,
-        s * 0.058,
-        s * 0.03,
-      );
-    g.egg(
-      mark ? blue : immortal ? gold : suit,
-      s * 0.141 * b,
-      1.579,
-      -0.004,
-      0.159 * b,
-      0.082,
-      0.123,
-      0,
-      0,
-      -s * 0.29,
-    );
     const x = s * 0.304 * b,
       leg = s * 0.109 * b;
     const gauntlet = id === "conquest" && s < 0,
@@ -327,27 +288,7 @@ function build(k: number, distant: boolean) {
           12,
         );
       }
-    g.egg(glove, x, 0.852, 0.014, 0.077 * bulk, 0.094 * bulk, 0.078 * bulk);
-    for (let j = 0; j < 4; j++)
-      g.egg(
-        glove,
-        x + s * 0.035 * bulk,
-        0.835,
-        (j - 1.5) * 0.035 * bulk + 0.014,
-        0.046 * bulk,
-        0.058 * bulk,
-        0.024 * bulk,
-      );
-    g.egg(
-      glove,
-      x - s * 0.043 * bulk,
-      0.847,
-      0.064 * bulk,
-      0.039 * bulk,
-      0.068 * bulk,
-      0.032 * bulk,
-      0.37,
-    );
+    fist(g, glove, x, bulk);
     if (tech || bot || eve)
       g.egg(
         bot ? "+8df548" : eve ? "+ff5cd0" : "+61ffb7",
@@ -492,22 +433,38 @@ function build(k: number, distant: boolean) {
       badge,
       0,
       1.435,
-      0.185,
+      0.192,
       nolan ? 0.155 : 0.104,
       nolan ? 0.148 : 0.095,
       0.023,
     );
     if (nolan) {
-      g.rod(snow, [0, 1.381, 0.21], [0, 1.577, 0.21], 0.016);
-      g.rod(red, [0, 1.502, 0.178], [0, 1.646, 0.124], 0.044);
+      g.shell(snow, [
+        [1.38, 0.017, 0.005, 0, 0.213],
+        [1.44, 0.017, 0.005, 0, 0.216],
+        [1.52, 0.017, 0.005, 0, 0.212],
+        [1.575, 0.016, 0.005, 0, 0.199],
+      ]);
+      g.shell(red, [
+        [1.52, 0.051, 0.014, 0, 0.187],
+        [1.581, 0.051, 0.018, 0, 0.165],
+        [1.65, 0.054, 0.017, 0, 0.107],
+      ]);
     } else g.rod(suit, [0, 1.338, 0.208], [0, 1.526, 0.208], 0.011);
-    g.rod(badge, [0, 1.08, 0.153], [0, 1.331, 0.172], nolan ? 0.059 : 0.019);
+    if (nolan)
+      g.shell(red, [
+        [1.065, 0.059, 0.011, 0, 0.145],
+        [1.18, 0.059, 0.014, 0, 0.153],
+        [1.28, 0.059, 0.016, 0, 0.174],
+        [1.36, 0.059, 0.012, 0, 0.19],
+      ]);
+    else g.rod(badge, [0, 1.08, 0.153], [0, 1.331, 0.172], 0.019);
     if (nolan)
       g.shell(red, [
         [1.566, 0.289, 0.157],
         [1.599, 0.312, 0.152],
         [1.661, 0.113, 0.117],
-        [1.727, 0.102, 0.107],
+        [1.704, 0.085, 0.093],
       ]);
   } else if (beast) {
     g.egg("*cea24d", 0, 0.992, 0.143, 0.115, 0.104, 0.041);

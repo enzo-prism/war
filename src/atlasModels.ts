@@ -1,3 +1,4 @@
+import { torso, fist as drawFist } from "./anatomy";
 import { Form, type Point } from "./sculpt";
 import { face } from "./faces";
 import { hero } from "./cast";
@@ -142,20 +143,7 @@ export function atlasModel(k: number, distant = false) {
               : id === "peter"
                 ? S
                 : body;
-  g.shell(
-    body,
-    [
-      [0.91, 0.118 * b, 0.094],
-      [1.04, m, 0.124],
-      [1.16, m, 0.127],
-      [1.31, w * 0.81, d * 0.91],
-      [1.469, w, d],
-      [1.55, w * 0.96, 0.139],
-      [1.614, w * 0.59, 0.11],
-      [1.642, 0.085, 0.082],
-    ],
-    22,
-  );
+  torso(g, body, body, b, w, d, m, slim);
   g.egg(short, 0, 0.964, 0, 0.198 * b, 0.134, 0.14);
   g.shell(belt, [
     [0.99, m + 0.028, 0.147],
@@ -165,7 +153,7 @@ export function atlasModel(k: number, distant = false) {
     is("spidey panther flash tony bruce steve scott") ? body : skin,
     [0, 1.56, 0],
     [0, 1.746, 0],
-    0.111 * b,
+    0.097 * b,
     0.087,
     14,
   );
@@ -193,31 +181,13 @@ export function atlasModel(k: number, distant = false) {
     const x = 0.304 * b * s,
       l = 0.108 * b * s,
       bulk = b * (slim ? 0.82 : 1);
-    g.egg(
-      body,
-      s * w * 0.455,
-      1.463,
-      0.078,
-      w * 0.535,
-      slim ? 0.101 : 0.119,
-      d * 0.586,
-      0,
-      s * 0.17,
-      s * 0.02,
-    );
-    g.egg(body, s * w * 0.52, 1.567, 0, w * 0.55, 0.08, 0.115, 0, 0, -s * 0.28);
-    for (let i = 0; i < 3; i++)
-      g.egg(
-        body,
-        s * 0.056 * b,
-        1.307 - i * 0.077,
-        d * 0.72,
-        0.06 * b,
-        0.048,
-        0.028,
-      );
     g.part = s < 0 ? 2 : 3;
-    g.arm(arm, is("logan jean") ? B : id === "tony" ? body : arm, x, bulk);
+    g.arm(
+      arm === skin ? "!" + arm : arm,
+      is("logan jean") ? B : id === "tony" ? body : arm,
+      x,
+      bulk,
+    );
     if (is("scott widow steve jean"))
       g.rod(belt, [x, 1.362, 0], [x, 1.402, 0], 0.106 * bulk, 0.108 * bulk);
     if (id === "peter")
@@ -252,26 +222,7 @@ export function atlasModel(k: number, distant = false) {
       );
     const hand = id === "diana" ? skin : glove;
     const fist = (giant ? 1.35 : 1) * bulk;
-    g.egg(hand, x, 0.858, 0.012, 0.076 * fist, 0.089 * fist, 0.078 * fist);
-    for (let j = 0; j < 4; j++)
-      g.egg(
-        hand,
-        x + s * 0.03 * fist,
-        0.83,
-        (j - 1.5) * 0.034 * fist + 0.014,
-        0.043 * fist,
-        0.051 * fist,
-        0.023 * fist,
-      );
-    g.egg(
-      hand,
-      x - s * 0.034 * fist,
-      0.85,
-      0.062 * fist,
-      0.038 * fist,
-      0.059 * fist,
-      0.028 * fist,
-    );
+    drawFist(g, hand, x, fist);
     if (is("logan panther"))
       for (let j = -1; j <= 1; j++)
         g.rod(
@@ -680,6 +631,7 @@ function head(g: Gear, id: string, skin: string, hair: string, slim: boolean) {
               : id,
       skin,
       hair,
+      id,
     );
     g.part = 1;
     if (mask) g.egg(c, 0, 1.911, -0.013, 0.149, 0.145, 0.164);
@@ -690,7 +642,21 @@ function head(g: Gear, id: string, skin: string, hair: string, slim: boolean) {
     g.panel("+fa0115", 0, 1.863, 0.18, 0.122, 0.013, 0.006);
   }
   if (id === "magneto") {
-    g.egg(R, 0, 1.949, -0.014, 0.174, 0.166, 0.184);
+    g.egg(R, 0, 1.97, -0.048, 0.152, 0.116, 0.161);
+    g.shell(R, [
+      [1.905, 0.141, 0.141],
+      [1.939, 0.149, 0.152],
+      [2.028, 0.122, 0.119],
+      [2.083, 0.04, 0.045],
+    ]);
+    for (const s of [-1, 1])
+      g.rod(
+        R,
+        [s * 0.103, 1.765, -0.021],
+        [s * 0.083, 1.984, -0.052],
+        0.043,
+        0.068,
+      );
     g.rod(P, [0, 2.067, 0.107], [0, 1.892, 0.177], 0.047, 0.008);
   }
   if (id === "steve") {
@@ -698,7 +664,8 @@ function head(g: Gear, id: string, skin: string, hair: string, slim: boolean) {
       g.rod(W, [s * 0.026, 1.927, 0.164], [0, 1.997, 0.151], 0.007);
     g.rod(W, [-0.02, 1.954, 0.162], [0.02, 1.954, 0.162], 0.006);
   }
-  if (id === "jean") g.egg(hair, 0, 1.798, -0.19, 0.106, 0.286, 0.085, 0.52);
+  if (id === "jean" && g.distant)
+    g.egg(hair, 0, 1.798, -0.19, 0.106, 0.286, 0.085, 0.52);
   if (id === "ollie") {
     g.rod(H, [0, 1.742, 0.108], [0, 1.631, 0.169], 0.064, 0.001);
     g.egg(A, 0, 1.992, -0.024, 0.17, 0.118, 0.195, 0, 0, -0.13);
@@ -732,7 +699,7 @@ function head(g: Gear, id: string, skin: string, hair: string, slim: boolean) {
         0.004,
       );
   for (const s of [-1, 1]) {
-    if (is("arthur kara rogue wanda diana shayera thor widow"))
+    if (g.distant && is("arthur kara rogue wanda diana shayera thor widow"))
       for (let j = 0; j < 4; j++)
         g.egg(
           hair,
@@ -746,7 +713,7 @@ function head(g: Gear, id: string, skin: string, hair: string, slim: boolean) {
           0,
           s * 0.121,
         );
-    if (id === "hulk") {
+    if (id === "hulk" && g.distant) {
       g.egg(
         skin,
         s * 0.057,
@@ -783,8 +750,8 @@ function head(g: Gear, id: string, skin: string, hair: string, slim: boolean) {
     if (is("jean magneto"))
       g.rod(
         id === "jean" ? B : R,
-        [s * 0.12, 1.949, 0.076],
-        [s * 0.116, 1.705, 0.046],
+        [s * 0.114, 1.949, 0.062],
+        [s * 0.105, 1.731, 0.046],
         0.049,
         0.034,
       );
@@ -822,7 +789,12 @@ function head(g: Gear, id: string, skin: string, hair: string, slim: boolean) {
         0.022,
         0.004,
       );
-    if (mask || full || is("shayera ollie storm kurt jonn")) {
+    if (
+      mask ||
+      full ||
+      is("shayera ollie") ||
+      (g.distant && is("storm kurt jonn"))
+    ) {
       const lens = id === "spidey";
       g.egg(
         id === "ollie"

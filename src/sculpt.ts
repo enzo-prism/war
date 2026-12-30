@@ -18,12 +18,21 @@ export class Form {
   faces: number[] = [];
   paint: number[] = [];
   parts: number[] = [];
+  detail: number[] = [];
+  surface(u: number, v: number, blink: number, strain: number) {
+    const j = this.detail.length - 4;
+    this.detail[j] = u;
+    this.detail[j + 1] = v;
+    this.detail[j + 2] = blink;
+    this.detail[j + 3] = strain;
+  }
   part = 0;
   vertex(c: string, x: number, y: number, z: number) {
     this.pos.push(x, y, z);
     color.set("#" + c.slice(-6));
     this.paint.push(color.r, color.g, color.b);
-    this.parts.push(this.part, c[0] === "*" ? 1 : c[0] === "+" ? 2 : 0);
+    this.detail.push(0, 0, 0, 0);
+    this.parts.push(this.part, Math.max(0, " *+^~@!".indexOf(c[0])));
   }
   solid(
     g: T.BufferGeometry,
@@ -59,7 +68,7 @@ export class Form {
     rz = 0,
   ) {
     this.solid(
-      Math.max(w, h, d) > 0.092
+      (this.part === 1 && Math.max(w, h, d) > 0.03) || Math.max(w, h, d) > 0.092
         ? this.distant
           ? far
           : unit
@@ -221,6 +230,7 @@ export class Form {
     g.setAttribute("position", new T.Float32BufferAttribute(this.pos, 3));
     g.setAttribute("color", new T.Float32BufferAttribute(this.paint, 3));
     g.setAttribute("section", new T.Float32BufferAttribute(this.parts, 2));
+    g.setAttribute("detail", new T.Float32BufferAttribute(this.detail, 4));
     g.setIndex(this.faces);
     g.computeVertexNormals();
     // Precompute local cavity shading once per shared mesh. A compact

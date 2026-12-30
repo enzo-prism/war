@@ -30,6 +30,7 @@ const recovery = [
 export type Strike = {
   hit: Hit;
   kind: number;
+  region: number;
   targetRadius: number;
   contact: number;
   release: number;
@@ -60,6 +61,7 @@ export function score(replay: Replay, units: Fighter[]) {
   const out = units.map(() => [] as Strike[]),
     incoming = units.map(() => [] as Strike[]);
   const events: Strike[] = [];
+  const impacts = new Uint32Array(units.length);
   for (const hit of replay.hits) {
     const { from, to, launch } = hit,
       k = units[from].kind,
@@ -97,12 +99,29 @@ export function score(replay: Replay, units: Fighter[]) {
           melee(k) &&
           (tick + from + to) % 4 === 0));
     const variant = primary
-      ? (out[from].length + from * 7) % 3
+      ? (out[from].length + from * 7) % ([0, 13, 14].includes(k) ? 6 : 3)
       : (prev?.variant ?? 0);
     const radius = Math.min(types[victim].r * 0.74, d * 0.45);
     const target = hero(victim);
+    // Share the contact point between particles, flinches and the wound map.
+    const label = hit.combo ?? "";
+    const region =
+      /hook|jaw|chin|Sky strike|Break hold|uppercut|cross|hammer/i.test(label)
+        ? 0
+        : /rib|drive|body|burst|launcher|slingshot/i.test(label)
+          ? 1
+          : /wrist|collar|forearm|shoulder/i.test(label) ||
+              hit.technique === "landing"
+            ? 2
+            : hit.technique === "environment"
+              ? 3
+              : [1, 0, 2, 1, 3, 0, 1, 2][
+                  (impacts[to] + from + Math.floor(contact * 3)) % 8
+                ];
+    if (landed && hit.damage && hit.damage > 0) impacts[to]++;
     const y = target
-      ? target.height * 0.66 + target.flight * f[to * stride + 8]
+      ? target.height * (landed ? [0.916, 0.674, 0.742, 0.361][region] : 0.66) +
+        target.flight * f[to * stride + 8]
       : victim === 10
         ? 4.7 - 2.19 * f[to * stride + 8]
         : victim === 4
@@ -121,6 +140,7 @@ export function score(replay: Replay, units: Fighter[]) {
     const cue: Strike = {
       hit,
       kind: k,
+      region,
       targetRadius: types[victim].r,
       contact,
       release,
@@ -255,6 +275,35 @@ export function weaponPose(k: number, m: Motion) {
       roll: 0,
       yaw: 0,
     };
+  // Low rising draw, point-first thrust and a descending reverse cut.
+  // The weapon and the IK hand share this curve.
+  if (v >= 3 && (k === 0 || k === 13 || k === 14)) {
+    const rise = v === 3,
+      point = v === 4;
+    return {
+      x:
+        -0.263 +
+        (rise ? 0.27 : point ? 0.12 : -0.21) * w +
+        (rise ? -0.14 : point ? 0.17 : 0.32) * s +
+        0.14 * f,
+      y:
+        1.017 +
+        (rise ? -0.19 : point ? 0.24 : 0.62) * w +
+        (rise ? 0.34 : point ? 0.2 : -0.06) * s +
+        (rise ? 0.26 : -0.17) * f,
+      z: 0.29 - (point ? 0.28 : 0.14) * w + (point ? 0.46 : 0.31) * s - 0.1 * f,
+      pitch:
+        0.48 +
+        (rise ? 1.62 : point ? 0.91 : -0.75) * w +
+        (rise ? 0.45 : point ? 1.08 : 1.56) * s +
+        (rise ? -0.8 : 0.46) * f,
+      roll: -0.28 * (1 - s) + (rise ? -1.25 : point ? 0.11 : 0.88) * w,
+      yaw:
+        (rise ? 0.96 : point ? -0.19 : -1.26) * w +
+        (point ? 0.05 : rise ? -0.19 : 0.31) * s +
+        (point ? 0.15 : rise ? -1.1 : 1.18) * f,
+    };
+  }
   const high = v === 2;
   const spread = k === 13 ? 1.08 : k === 14 ? 1.15 : 0.76;
   const cross = (m.arc - 0.72 * s) * spread * 2.1;

@@ -1,8 +1,15 @@
+import { portrait } from "./portrait";
 import { Form } from "./sculpt";
 const ink = "171726",
   white = "fff8ef",
   ash = "c9c8cd";
-export function face(g: Form, id: string, skin: string, hair: string) {
+export function face(
+  g: Form,
+  id: string,
+  skin: string,
+  hair: string,
+  actual = id,
+) {
   g.part = 1;
   const eye = id === "cecil" ? 1.852 : id === "thragg" ? 1.851 : 1.863,
     slim = ["eve", "thula", "anissa"].includes(id);
@@ -111,6 +118,10 @@ export function face(g: Form, id: string, skin: string, hair: string) {
     g.egg(ink, 0, eye, 0.19, 0.024, 0.035, 0.01);
     g.egg(white, -0.015, eye + 0.016, 0.199, 0.013, 0.013, 0.005);
     g.rod(ink, [-0.063, 1.759, 0.132], [0.061, 1.759, 0.132], 0.008);
+    return;
+  }
+  if (!helmet && portrait(g, actual, skin, hair, id)) {
+    if (id === "thula") braid(g);
     return;
   }
   const cap = id === "dark" || id === "mark";
@@ -539,7 +550,10 @@ export function face(g: Form, id: string, skin: string, hair: string) {
         0.003,
       );
   }
-  if (id === "thula") {
+  if (id === "thula") braid(g);
+}
+function braid(g: Form) {
+  {
     g.part = 11;
     for (let i = 0; i < 31; i++)
       g.egg(

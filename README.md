@@ -8,6 +8,17 @@ A two-army 3D battle simulator for the browser. Send a Spartan phalanx against W
 
 [Open Omni-Man vs Invincible in the jungle](https://war-battlefield.vercel.app/?duel=nolan,mark&map=jungle&seed=2223). Press **Start War**, pick **0.25×** and watch the opening lift, answering hook and wall impact. Pause and press **I** to inspect a collapse. Orbit the debris and scrub back through the wall. **C** restores the cinematic camera.
 
+## Watch a counter in slow motion
+
+Use **Start War**, set **0.25×** and drag the timeline to any of these exchanges. Pause and press **V** to follow one face. Press it again to see the other fighter, or **C** to return to the cinematic camera.
+
+| Duel | Time | What to watch |
+| --- | --- | --- |
+| [Invincible vs Omni-Man](https://war-battlefield.vercel.app/?duel=mark,nolan&map=jungle&seed=2223) | 4.2 s and 7.7 s | A missed reach turns into a shoulder catch. Later, a hook turns Nolan’s jaw before he answers to the ribs. |
+| [Kregg vs Thragg](https://war-battlefield.vercel.app/?duel=kregg,thragg&map=jungle&seed=2223) | 3.5 s | The fighter being carried hits back before an uppercut and descending hammer. |
+| [Battle Beast vs Omni-Man](https://war-battlefield.vercel.app/?duel=beast,nolan&map=desert&seed=2223) | 0.8 s | A trapped wrist and a planted boot send the pair in opposite directions. |
+| [Hulk vs Wolverine](https://war-battlefield.vercel.app/?duel=hulk,logan&map=snow&seed=18) | 3.4 s | A launcher, short pursuit and two-handed hammer drive the opponent down. |
+
 To share a lineup, use `?duel=nolan,mark` or a preset below. An optional `map` accepts `desert`, `snow` or `jungle`. A `seed` from 0 through 4294967295 fixes the first battle after loading the link. A new battle from Setup rolls a fresh seed. Reproducibility depends on the game version and the lineup.
 
 ## Matchups
@@ -44,6 +55,7 @@ Try sending Anissa after a firing line, keeping Argall close to your front rank 
 | Zoom | Wheel or pinch |
 | Follow a fighter | Double click the unit |
 | Follow a random living fighter | F or the crosshair |
+| Inspect and cycle living fighters | V or tap the portrait while following |
 | Cinematic camera | C or the clapperboard. Drag, zoom or use WASD to take control. |
 | Music | Music note in the upper right |
 | Mute all audio | Speaker in the upper right |
@@ -77,6 +89,7 @@ Deploy the generated `dist` directory as a static site. Vercel can import the re
 - `src/destruction.ts` schedules shock propagation and secondary failures. `src/ruins.ts` builds structures from separate pieces. `src/fracture.ts` precomputes 24 Hz fragment motion with angular velocity, mass-weighted collisions and ground friction. `src/ground.ts` updates only the affected regions of the ground mesh.
 - `src/actors.ts` and `src/rig.ts` batch models by team and type, then animate them with vertex weights and per-instance attributes. Animation and effects run on replay time so you can inspect a paused impact from another angle.
 - `src/cast.ts` defines the six extra factions. `src/affinity.ts` calculates pair interactions. `src/atlasModels.ts` and `src/mech.ts` build the four newest teams. `src/champions.ts`, `src/faces.ts` and `src/sculpt.ts` build procedural meshes. `src/championRig.ts` animates the mesh sections, capes and braid for both visible and shadow passes. `src/cloth.ts` samples recent motion for delayed fabric response. Distant champions use reduced meshes.
+- `src/choreography.ts` samples mirrored arm, torso, gaze and leg tracks for both roles in twelve exchanges. `src/damage.ts` reconstructs the last eight surface impacts and four accumulated injury weights per fighter on seek. `src/scars.ts` shades the marks in bind space. Hit locations are estimates based on attack type and direction. The models and key poses are artistic interpretations.
 - `src/motion.ts` uses resolved simulation ticks to time attacks, reactions, weapon poses and effects. `src/weights.ts` finds the hands in the model topology. The vertex shader solves elbow positions for the moving grips.
 - `src/effects.ts` samples projectile flights, flames, sparks and debris. `src/ribbons.ts` reconstructs the blade path at twelve points from the same transforms as the weapon.
 - `src/terrain.ts` and `src/surface.ts` layer normal maps, project rock textures and animate ground cover. Maps share combat rules. Terrain around the arena is decorative.

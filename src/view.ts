@@ -3,7 +3,8 @@ import { ruins } from "./ruins";
 import { hero } from "./cast";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { armyMeshes } from "./actors";
+import { score } from "./motion";
+import { armyMeshes, stance } from "./actors";
 import { landscape } from "./terrain";
 import { direct } from "./director";
 import { film } from "./film";
@@ -89,6 +90,8 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
   const sun = lights(scene);
   const lens = film(renderer, camera);
   const rim = new T.DirectionalLight(0xffc27e, 1.47);
+  const bounce = new T.DirectionalLight(0xd3e6ff, 0.41);
+  scene.add(bounce, bounce.target, rim.target);
   rim.position.set(10, 9, -20);
   scene.add(rim);
   function lighting(index: number) {
@@ -114,7 +117,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
   sun.shadow.bias = -0.00034;
   const controls = new OrbitControls(camera, canvas);
   controls.maxPolarAngle = Math.PI * 0.488;
-  controls.minDistance = 2;
+  controls.minDistance = 0.69;
   controls.maxDistance = 430;
   controls.enableDamping = true;
   controls.dampingFactor = 0.114;
@@ -130,7 +133,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
   let biome = initialMap,
     buildings = ruins(scene, biome, units),
     objects = scatter(scene, units, biome);
-  const updateFx = effects(scene);
+  const updateFx = effects(scene, camera);
   const keys = new Set<string>(),
     dir = new T.Vector3();
   window.addEventListener("keydown", (e) => {
@@ -157,6 +160,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
   controls.addEventListener("start", () => {
     rail = undefined;
   });
+  let close = false;
   let follow = -1,
     rendered: Replay | undefined,
     current = 0;
@@ -194,6 +198,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     }
     if (i < 0) return;
     rail = undefined;
+    close = false;
     follow = i;
     const u = units[i],
       r = types[u.kind].r;
@@ -203,6 +208,38 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
       .add(
         new T.Vector3((u.side ? 1 : -1) * 2, 1.28 + r * 0.7, 4.37 + r * 2.68),
       );
+    controls.update();
+  }
+  const figure = new T.Object3D();
+  function portrait(i: number) {
+    const spec = hero(units[i].kind);
+    if (!spec || !rendered) return coordinates(i);
+    stance(figure, units[i], i, current, rendered, score(rendered, units));
+    return new T.Vector3(0, spec.height * 0.78, 0).applyMatrix4(figure.matrix);
+  }
+  // Set an initial three-quarter angle, then let the player orbit freely.
+  function inspect() {
+    if (!rendered) return;
+    const alive = units
+      .map((_, i) => i)
+      .filter((i) => current < rendered!.deaths[i]);
+    if (!alive.length) return;
+    const row = rendered.frames[Math.floor(current * hz)];
+    if (follow < 0 || close || !alive.includes(follow)) {
+      follow = alive[(alive.indexOf(follow) + 1) % alive.length];
+    }
+    close = true;
+    rail = undefined;
+    const id = units[follow].kind;
+    const h =
+      hero(id)?.height ??
+      (id === 10 ? 8 : id === 5 ? 6 : id === 4 ? 3.58 : 2.8);
+    const angle = row[follow * stride + 2] + 0.85;
+    controls.target.copy(portrait(follow));
+    const distance = h * (camera.aspect < 0.87 ? 1.21 : 0.88);
+    camera.position
+      .set(Math.sin(angle) * distance, 0.07 * h, Math.cos(angle) * distance)
+      .add(controls.target);
     controls.update();
   }
   canvas.addEventListener("dblclick", (event) => {
@@ -228,6 +265,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
   });
   function home() {
     rail = undefined;
+    close = false;
     follow = -1;
     const portrait = camera.aspect < 0.83;
     const panelSpace =
@@ -263,7 +301,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     lens.resize();
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
-    home();
+    if (!rendered) home();
   }
   window.addEventListener("resize", resize);
   resize();
@@ -291,7 +329,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     rendered = replay;
     current = replay ? time : 0;
     if (follow >= 0) {
-      const target = coordinates(follow);
+      const target = close ? portrait(follow) : coordinates(follow);
       if (replay && time >= replay.deaths[follow]) target.y = 0.48;
       camera.position.add(target.clone().sub(controls.target));
       controls.target.copy(target);
@@ -301,6 +339,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
       z = Number(keys.has("s")) - Number(keys.has("w"));
     if (x || z) {
       rail = undefined;
+      close = false;
       follow = -1;
     }
     if (rail && replay) rail(time, camera, controls.target);
@@ -337,7 +376,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     // doesn't make shadows crawl over faces and small armor details.
     const radius = Math.min(
       39,
-      Math.max(9, Math.ceil(controls.getDistance() * 0.89)),
+      Math.max(close ? 3 : 6, Math.ceil(controls.getDistance() * 0.89)),
     );
     const sh = sun.shadow.camera;
     if (sh.right !== radius) {
@@ -352,6 +391,14 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
       .round()
       .multiplyScalar(unit);
     sun.position.set(-19, [15, 21, 23][biome], -26).add(sun.target.position);
+    // A broad cool return from the camera side preserves eye detail
+    // against the warm sky. Fade it out above the melee.
+    const fill = 1 - T.MathUtils.smoothstep(controls.getDistance(), 3, 16);
+    bounce.intensity = fill * 0.93;
+    bounce.target.position.copy(controls.target);
+    bounce.position.copy(camera.position).add(new T.Vector3(-1.35, 1.35, 1.2));
+    rim.target.position.copy(controls.target);
+    rim.position.copy(controls.target).add(new T.Vector3(10, 9, -20));
     lens.draw(scene, delta, controls.getDistance(), biome);
     return totals;
   }
@@ -364,6 +411,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     focus,
     impact(point: { x: number; y: number; z: number }) {
       rail = undefined;
+      close = false;
       follow = -1;
       controls.target.set(point.x, Math.max(1.15, point.y * 0.68), point.z);
       const factor = camera.aspect < 0.84 ? 1.56 : 1;
@@ -378,6 +426,8 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
         );
       controls.update();
     },
+    inspect,
+    close: () => close,
     tracked: () => follow,
     ready: () => Promise.all([terrain.ready, actors.ready, objects.ready]),
     arrange,

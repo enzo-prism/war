@@ -9,7 +9,7 @@ const fract = (v: number) => v - Math.floor(v);
 import * as T from "three";
 import { type Replay, type Fighter, hz, stride } from "./battle.ts";
 const Y = new T.Vector3(0, 1, 0);
-export function effects(scene: T.Scene) {
+export function effects(scene: T.Scene, camera: T.Camera) {
   const rings = new T.InstancedMesh(
     new T.TorusGeometry(1, 0.021, 5, 36),
     new T.MeshBasicMaterial(),
@@ -170,6 +170,13 @@ export function effects(scene: T.Scene) {
     warm = true,
     tint?: string,
   ) {
+    // Keep the face readable when the camera sits inside a burst.
+    const range = Math.hypot(
+      camera.position.x - x,
+      camera.position.y - y,
+      camera.position.z - z,
+    );
+    power *= 0.17 + 0.83 * T.MathUtils.smoothstep(range, 1.5, 6);
     const l = lights.reduce((a, b) => (a.intensity < b.intensity ? a : b));
     if (l.intensity >= power) return;
     l.color.set(tint ?? (warm ? 0xff9c39 : 0xffdeaa));

@@ -12,6 +12,8 @@ A unit chooses a target using distance and role, moves into reach and commits to
 
 The 60 named fighters have individual signature schedules on top of their standard attacks. Spider-Man pulls light opponents in and pulls himself toward heavy ones. Magneto can suspend metal. Storm can lift several opponents, and Hulk’s thunderclap can shatter nearby cover. These are playable interpretations of familiar powers. The game combines versions and chooses specific effects, timing and reach for this arena.
 
+Seven exchanges distribute damage across individual contacts before the landing. The five-hit sky barrage includes a return hook by the defender. The inside counter lets the defender land a jaw hook first. A knockout interrupts any remaining hits. The simulation chooses moves using the participants’ abilities, relative size, distance, previous exchanges and the battle seed. Surface injuries change the pose and appearance without charging a second damage penalty.
+
 An aerial hold gives a close-range flyer a chance to answer in midair. A reversal swaps who takes the landing. A pin can interrupt a carry. Throws check the path between simulation ticks for other fighters and structures. A successful slip avoids the incoming blow before the counter lands.
 
 The worker records which structures collapse, which objects break and who receives damage. Blasts can displace units on either side and damage opponents of the source. Fuel, falling trunks, rock fragments and collapses can trigger delayed secondary impacts. The renderer reconstructs individual fragments and ground depressions from the recorded events. A visible brick has no separate damage roll. Distant scenery remains decorative.

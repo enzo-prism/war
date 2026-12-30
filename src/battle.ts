@@ -2,6 +2,7 @@ import { type Breakage, destruction, outposts } from "./destruction.ts";
 import { trigger } from "./powers.ts";
 import {
   district,
+  beats,
   grapple,
   plan,
   stage,
@@ -523,6 +524,11 @@ export function simulate(units: Fighter[], seed: number): Replay {
           "strike",
           reverse ? "Break hold" : "Sky strike",
         );
+      for (const beat of beats[e.kind] ?? []) {
+        if (Math.round(age * hz) !== beat.tick) continue;
+        if (beat.reverse) contact(b, a, t, beat.mult, "strike", beat.name);
+        else contact(a, b, t, beat.mult, "strike", beat.name);
+      }
       if (e.kind !== "riposte" && pose.letGo > 0) {
         // Sweep the released body over the entire tick, including at
         // high launch speeds. A body can transfer momentum only once.
@@ -597,7 +603,7 @@ export function simulate(units: Fighter[], seed: number): Replay {
             ? 0.77
             : through
               ? 1.04
-              : e.kind === "slam"
+              : e.kind === "slam" || e.kind === "crusher"
                 ? 0.93
                 : air
                   ? 0.74

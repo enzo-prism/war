@@ -1,3 +1,4 @@
+import { scars } from "./scars";
 import * as T from "three";
 import { heights } from "./models";
 
@@ -65,10 +66,12 @@ export function rig(
   k: number,
   s: number,
   poses: T.DataTexture,
+  incidents: T.DataTexture,
 ) {
   const h = heights[k].toFixed(3);
   material.customProgramCacheKey = () => "rig-v3-" + k + "-" + s;
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.incidents = { value: incidents };
     shader.uniforms.ragdolls = { value: poses };
     shader.vertexShader =
       `
@@ -85,6 +88,7 @@ export function rig(
   attribute vec4 grip;
   attribute vec4 palm;
   attribute float boneId;
+  varying float woundRow;
   varying vec3 surfacePoint;
   varying float tint;
   varying float damage;
@@ -108,7 +112,7 @@ export function rig(
   float twist=(wind-.51*swing-finish)*hand;
   float load=swing-wind*.44;
   vec3 restPose=position/${h};
-  surfacePoint=position;
+  woundRow=float(gl_InstanceID);surfacePoint=position;
   float hip=.419;
   float arm=smoothstep(.072,.128,abs(v.x))*smoothstep(.31,.51,v.y)*(1.-smoothstep(.754,.88,v.y));
   float lower=1.-smoothstep(.29,.458,v.y);
@@ -266,6 +270,7 @@ export function rig(
       );
     if (material instanceof T.MeshStandardMaterial) {
       shader.fragmentShader =
+        scars +
         "varying vec3 surfacePoint;varying float tint; varying float damage;\n" +
         shader.fragmentShader
           .replace(
@@ -286,7 +291,12 @@ export function rig(
    diffuseColor.rgb*=1.+micro*(.19*(grain-.5)+.083*nap);
    float dust=(1.-smoothstep(.01,.33,surfacePoint.y))*(.055+.104*grain);
    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.22,.149,.093),dust);
+   vec4 wounds=evidence(surfacePoint*(2./${h}));
    diffuseColor.rgb*=1.-.48*damage;
+   diffuseColor.rgb*=1.-wounds.x*.61-wounds.z*.36;
+   diffuseColor.rgb=mix(diffuseColor.rgb,${[5, 11, 16].includes(k) ? "vec3(.24,.21,.16)" : "vec3(.128,.001,.002)"},wounds.y);
+   diffuseColor.rgb*=1.-wounds.w*.72;
+
    `,
           )
           .replace(

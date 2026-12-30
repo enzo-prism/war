@@ -4,6 +4,12 @@
 
 The Invincible universe, X-Men, Avengers, Transformers and Justice League fighters are unofficial fan adaptations based on user-supplied visual material. The game builds the meshes in code and uses rendered portraits of the models. Reference sheets and source frames are excluded from this repository. All rights to the underlying characters and designs remain with their respective owners. Neither the MIT code license nor the CC0 asset credits below cover those characters.
 
+## Faces
+
+The close-up mesh in `public/head.bin` uses the facial region of the [MakeHuman base mesh and morph targets](https://github.com/makehumancommunity/makehuman/tree/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data) under CC0. The build registers six age and facial variants at the eyes, remaps UVs and packs the shared quads with compressed eyelid and expression displacements. War adds character-specific proportions, eyes, hair and material effects.
+
+The four tiles in `public/complexion.webp` are cropped and resized CC0 skin textures from the MakeHuman community [skin pack 1](https://static.makehumancommunity.org/assets/assetpacks/skins01.html) and [skin pack 2](https://static.makehumancommunity.org/assets/assetpacks/skins02.html). The top row uses Toigo’s `toigo_light_skin_male_bronze` and `toigo_light_skin_female_bronze`. The lower row uses Mindfront’s `mindfront_skin_male_african_middleage` and OnlyTheGhosts’ `onlytheghosts_old_eurasian_male`.
+
 ## 3D models
 
 Mint distributes the following original GLBs under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The local versions have simplified meshes and WebP textures. War adds scale, gear, movement, faction colors and generated portraits. Some roles use stand-ins, including the modified WWI infantry model for the Civil War soldier and a trebuchet for the catapult.
