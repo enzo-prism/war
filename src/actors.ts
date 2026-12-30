@@ -806,7 +806,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
               spec ? facing * (1 + special) : facing,
               guard ? reaction : -reaction,
             );
-            if (spec && part.geometry.userData.hasCape) {
+            if (spec && part.geometry.attributes.drape) {
               const cloth = part.geometry.attributes.drape;
               if (replay)
                 cloth.setXYZW(
@@ -869,7 +869,7 @@ export function armyMeshes(units: Fighter[], scene: T.Scene, portrait = false) {
         if (part && part.count) {
           part.instanceMatrix.needsUpdate = true;
           if (part !== gear) {
-            if (part.geometry.userData.hasCape)
+            if (part.geometry.attributes.drape)
               part.geometry.attributes.drape.needsUpdate = true;
             if (part.geometry.attributes.paired)
               part.geometry.attributes.paired.needsUpdate = true;

@@ -13,8 +13,8 @@ export function torso(
   m: number,
   slim: boolean,
 ) {
-  const count = g.distant ? 16 : 48,
-    divisions = g.distant ? 13 : 40;
+  const count = g.distant ? 16 : 60,
+    divisions = g.distant ? 13 : 54;
   const profile = [
     [0.918, 0.136 * b, 0.099],
     [1.015, m, 0.129],
@@ -53,6 +53,12 @@ export function torso(
         (bell(y, 1.292, 0.043) + bell(y, 1.209, 0.042) + bell(y, 1.129, 0.045));
       const flank = bell(ax, 0.149, 0.031) * bell(y - ax * 0.73, 1.15, 0.12);
       const collar = bell(y + ax * 0.24, 1.586, 0.017) * bell(ax, 0.111, 0.095);
+      const serratus =
+        bell(ax, 0.167, 0.044) *
+        bell(y, 1.328, 0.101) *
+        Math.cos((y + 0.52 * ax) * 106);
+      const tendons =
+        bell(ax, 0.083 + (y - 1.55) * 0.82, 0.021) * bell(y, 1.565, 0.054);
       const z =
         rz * c +
         (c > 0
@@ -61,7 +67,9 @@ export function torso(
               0.009 * central +
               (slim ? 0.005 : 0.017) * abs +
               0.009 * flank +
-              0.009 * collar)
+              0.011 * collar +
+              0.006 * serratus +
+              0.007 * tendons)
           : c *
             (0.025 * bell(ax, 0.121, 0.081) * bell(y, 1.43, 0.13) -
               0.012 * central));

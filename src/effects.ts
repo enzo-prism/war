@@ -1481,8 +1481,8 @@ export function effects(scene: T.Scene, camera: T.Camera) {
         const cy =
           y + (lift + (hero(victim)?.height ?? 1.82) * 0.69 - y) * drift;
         const cz = z + (frame[j + 1] - dz * a.targetRadius * 0.58 - z) * drift;
-        flash(cx, cy, cz, 14 * u ** 3, 3.3);
-        puff(cx, cy, cz, 0.73 * u ** 2, 0.34, "#ffdeac", 1.95);
+        flash(cx, cy, cz, 6.8 * u ** 3, 3.1);
+        puff(cx, cy, cz, 0.59 * u ** 2, 0.32, "#ffdeac", 1.95);
       }
       const bomb = k === 5 || k === 11,
         fire = k === 10,

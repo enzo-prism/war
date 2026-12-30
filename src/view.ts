@@ -95,7 +95,30 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
   scene.add(bounce, bounce.target, rim.target);
   rim.position.set(10, 9, -20);
   scene.add(rim);
+  const ambient = scene.children.find(
+    (o): o is T.HemisphereLight => o instanceof T.HemisphereLight,
+  )!;
+  lens.dusk.value = Number(
+    (new URLSearchParams(location.search).get("light") ??
+      localStorage.getItem("war-light")) === "dusk",
+  );
   function lighting(index: number) {
+    const night = lens.dusk.value === 1;
+    lens.solar.value
+      .set(night ? -12 : -19, night ? 6 : [15, 21, 23][index], -26)
+      .normalize();
+    ambient.intensity = night ? 0.72 : 0.91;
+    ambient.color.set(night ? "#a6b6f1" : "#ccdfff");
+    ambient.groundColor.set(night ? "#995335" : "#c88d67");
+    bounce.color.set(night ? "#c3d5ff" : "#d3e6ff");
+    if (night) {
+      sun.color.set("#ff944c");
+      sun.intensity = 5.31;
+      rim.intensity = 1.91;
+      rim.color.set("#ffad5e");
+      scene.environmentIntensity = 0.36;
+      return;
+    }
     sun.color.set([0xffdfaf, 0xfff1dd, 0xffefbd][index]);
     sun.intensity = [4.26, 3.04, 4.05][index];
     rim.intensity = [1.34, 1.04, 1.33][index];
@@ -116,6 +139,20 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
   sun.shadow.normalBias = 0.014;
   sun.shadow.radius = 2.2;
   sun.shadow.bias = -0.00034;
+  const setQuality = (n: number) => {
+    lens.setQuality(n);
+    const size = [1024, 1536, 2048, 3072][lens.quality()];
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.set(size, size);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      sun.shadow.needsUpdate = true;
+    }
+  };
+  const saved =
+    new URLSearchParams(location.search).get("quality") ??
+    localStorage.getItem("war-quality");
+  setQuality(saved === null ? lens.quality() : Number(saved));
   const controls = new OrbitControls(camera, canvas);
   controls.maxPolarAngle = Math.PI * 0.488;
   controls.minDistance = 0.69;
@@ -126,7 +163,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
   controls.target.set(0, 1.65, 0);
   let units: Fighter[] = [],
     actors = armyMeshes(units, scene),
-    terrain = landscape(initialMap, scene);
+    terrain = landscape(initialMap, scene, lens.dusk, lens.solar);
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.11;
   const flags = [standard(0), standard(1)];
@@ -220,7 +257,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     const spec = hero(units[i].kind);
     if (!spec || !rendered) return coordinates(i);
     stance(figure, units[i], i, current, rendered, score(rendered, units));
-    return new T.Vector3(0, spec.height * 0.78, 0).applyMatrix4(figure.matrix);
+    return new T.Vector3(0, spec.height * 0.842, 0).applyMatrix4(figure.matrix);
   }
   // Set an initial three-quarter angle, then let the player orbit freely.
   function inspect() {
@@ -239,9 +276,9 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     const h =
       hero(id)?.height ??
       (id === 10 ? 8 : id === 5 ? 6 : id === 4 ? 3.58 : 2.8);
-    const angle = row[follow * stride + 2] + 0.85;
+    const angle = row[follow * stride + 2] + 0.52;
     controls.target.copy(portrait(follow));
-    const distance = h * (camera.aspect < 0.87 ? 1.21 : 0.88);
+    const distance = h * (camera.aspect < 0.87 ? 1.04 : 0.698);
     camera.position
       .set(Math.sin(angle) * distance, 0.07 * h, Math.cos(angle) * distance)
       .add(controls.target);
@@ -362,6 +399,9 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
     controls.update();
     if (scene.fog instanceof T.Fog) {
       const limit = Math.max(0, controls.getDistance() - 26);
+      scene.fog.color.set(
+        lens.dusk.value ? "#695064" : ["#edc49d", "#c9d5dc", "#b4be9e"][biome],
+      );
       scene.fog.near = 31 + limit;
       scene.fog.far = 128 + limit;
     }
@@ -372,7 +412,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
       time,
       replay && auto() ? score(replay, units).events : undefined,
     );
-    terrain.animate(time, replay);
+    terrain.animate(time, replay, lens.quality());
     buildings.update(time, replay, camera, controls.target);
     objects.update(time, replay, camera, controls.target);
     flags.forEach((f, s) => {
@@ -395,26 +435,60 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
       sh.right = sh.top = radius;
       sh.updateProjectionMatrix();
     }
-    const unit = (radius * 2) / 2048;
+    const unit = (radius * 2) / sun.shadow.mapSize.x;
     sun.target.position
       .copy(controls.target)
       .divideScalar(unit)
       .round()
       .multiplyScalar(unit);
-    sun.position.set(-19, [15, 21, 23][biome], -26).add(sun.target.position);
+    sun.position
+      .copy(lens.solar.value)
+      .multiplyScalar(39)
+      .add(sun.target.position);
     // A broad cool return from the camera side preserves eye detail
     // against the warm sky. Fade it out above the melee.
     const fill = 1 - T.MathUtils.smoothstep(controls.getDistance(), 3, 16);
-    bounce.intensity = fill * 0.93;
+    bounce.intensity = fill * (lens.dusk.value ? 1.62 : 0.93);
     bounce.target.position.copy(controls.target);
     bounce.position.copy(camera.position).add(new T.Vector3(-1.35, 1.35, 1.2));
     rim.target.position.copy(controls.target);
-    rim.position.copy(controls.target).add(new T.Vector3(10, 9, -20));
-    lens.draw(scene, delta, controls.getDistance(), biome);
+    if (lens.dusk.value)
+      rim.position
+        .copy(controls.target)
+        .addScaledVector(
+          camera.position.clone().sub(controls.target).normalize(),
+          -8,
+        )
+        .add(new T.Vector3(4, 5, 0));
+    else rim.position.copy(controls.target).add(new T.Vector3(10, 9, -20));
+    lens.draw(scene, delta, controls.getDistance(), biome, sun, time, replay);
     return totals;
   }
   return {
     auto,
+    setQuality,
+    quality: lens.quality,
+    hdr: lens.hdr,
+    aperture: lens.aperture,
+    stops: lens.stops,
+    dusk: lens.dusk,
+    changeLight(dusk: boolean) {
+      lens.dusk.value = Number(dusk);
+      lighting(biome);
+    },
+    capture() {
+      return lens.photo(() =>
+        lens.draw(
+          scene,
+          0,
+          controls.getDistance(),
+          biome,
+          sun,
+          current,
+          rendered,
+        ),
+      );
+    },
     cinema,
     cinematic: () => !!rail,
     camera,
@@ -451,7 +525,7 @@ export function battlefield(canvas: HTMLCanvasElement, initialMap = 0) {
       objects.dispose();
       buildings = ruins(scene, biome, units);
       objects = scatter(scene, units, biome);
-      terrain = landscape(i, scene);
+      terrain = landscape(i, scene, lens.dusk, lens.solar);
       terrain.fit(Math.max(14, ...units.map((u) => Math.hypot(u.x, u.z) + 1)));
       home();
     },

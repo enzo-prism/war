@@ -343,8 +343,16 @@ export function ruins(scene: T.Scene, idx: number, units: Fighter[]) {
  float lip=smoothstep(.382,.484,max(min(span.x,span.y),min(max(span.x,span.y),span.z))+.04*(chips-.5));
  float wear=mix(.58*strata+.31*chips+.21*grit-.19*(1.-smoothstep(.01,.08,fissure))*fine,
                 .63*strata+.23*chips+.19*striation*fine,vWood);
- float relief=wear-.37*lip;
- diffuseColor.rgb*=.62+.82*wear-.21*lip;
+ float pits=weather(54.*stoneUV+chips);
+ float split=abs(weather(stoneUV*3.7+.164*chips+.057*pits)-.49);
+ float veins=(1.-smoothstep(.002,.026,split))*smoothstep(.34,.71,strata)*(1.-vWood);
+ float notch=veins+.64*(1.-smoothstep(.06,.22,pits))*fine;
+ float rings=sin(stoneUV.x*167.+4.*strata+chips);
+ float relief=wear-.37*lip-.89*notch+vWood*.32*rings*fine;
+ diffuseColor.rgb*=1.-.58*notch-.12*striation*striation*fine+vWood*.19*rings*fine;
+ diffuseColor.rgb*=.6+.84*wear-.24*lip;
+ diffuseColor.rgb+=.076*smoothstep(.68,.89,lip)*pits*(1.-vWood);
+ ${jungle ? "diffuseColor.rgb*=mix(vec3(.47,.65,.29),vec3(1.),smoothstep(.19,.65,strata+.21*chips));" : ""}
  ${jungle ? "diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.053,.083,.021),smoothstep(.59,.85,strata*.77+chips*.23)*.85);" : ""}
  `,
         )

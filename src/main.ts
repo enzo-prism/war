@@ -37,6 +37,9 @@ import {
   Maximize,
   Minimize,
   Zap,
+  SlidersHorizontal,
+  Camera,
+  Download,
   Clapperboard,
   Crosshair,
 } from "lucide";
@@ -87,6 +90,9 @@ const icons = {
   Maximize,
   Minimize,
   Zap,
+  SlidersHorizontal,
+  Camera,
+  Download,
   Clapperboard,
   Crosshair,
 };
@@ -132,6 +138,76 @@ let map = Math.max(
   previous = performance.now(),
   mobileTeam = -1;
 const view = battlefield($<HTMLCanvasElement>("#field"), map);
+const field = $<HTMLCanvasElement>("#field");
+const modes = ["Performance", "High", "Ultra", "Cinematic"];
+function graphics() {
+  if (replay) play(false);
+  const quality = view.quality();
+  show(
+    "Graphics",
+    `<section class="optics">
+    <div class="viewport"><canvas id="sample" width="740" height="390"></canvas><span id="pipeline"></span></div>
+    <div class="grades">${modes.map((name, i) => `<button data-cmd="grade ${i}" aria-pressed="${quality === i}" ${!view.hdr && i ? "disabled" : ""}>${name}</button>`).join("")}</div>
+    <p id="setting"></p>
+    <div class="lighting"><span>Lighting</span><button data-cmd="light day" aria-pressed="${!view.dusk.value}">Daylight</button><button data-cmd="light dusk" aria-pressed="${!!view.dusk.value}">Dusk</button></div>
+    ${
+      view.hdr
+        ? `<div class="adjust"><label>Exposure<select id="exposure" aria-label="Exposure">${[-1, -0.5, 0, 0.5, 1].map((v) => `<option value="${v}" ${view.stops.value === v ? "selected" : ""}>${v > 0 ? "+" : ""}${v} EV</option>`).join("")}</select></label>
+    <label>Depth of field<select id="aperture" aria-label="Depth of field">${["Off", "Natural", "Shallow"].map((name, i) => `<option value="${i}" ${view.aperture.value === i ? "selected" : ""}>${name}</option>`).join("")}</select></label></div>`
+        : ""
+    }
+    <footer><button data-cmd="close">Done</button>${replay ? `<button data-cmd="photo" class="gold">${icon("camera")} Capture frame</button>` : "<small>Start a battle to capture a still</small>"}</footer></section>`,
+  );
+  if (view.hdr) {
+    $<HTMLSelectElement>("#exposure").onchange = (e) => {
+      view.stops.value = Number((e.target as HTMLSelectElement).value);
+    };
+    $<HTMLSelectElement>("#aperture").onchange = (e) => {
+      view.aperture.value = Number((e.target as HTMLSelectElement).value);
+    };
+  }
+  describeQuality();
+}
+function describeQuality() {
+  const q = view.quality();
+  $("#setting").textContent = [
+    "Lightest load. Lower shadow resolution and fewer plants.",
+    "Volumetric light, color bounce and medium shadows.",
+    "Denser vegetation, detailed shadows and reflections on ice.",
+    "Highest shadow and atmosphere detail. Best for slow motion and photos.",
+  ][q];
+  modal
+    .querySelectorAll(".grades button")
+    .forEach((b, i) => b.setAttribute("aria-pressed", String(i === q)));
+}
+function photo() {
+  if (!replay || busy) return;
+  play(false);
+  show("Photo mode", '<p id="progress">Rendering eight samples…</p>');
+  const progress = $("#progress");
+  requestAnimationFrame(() =>
+    requestAnimationFrame(async () => {
+      if (!modal.open || !progress.isConnected) return;
+      try {
+        const canvas = view.capture();
+        const blob = await new Promise<Blob | null>((done) =>
+          canvas.toBlob(done, "image/png"),
+        );
+        if (!blob) throw Error("PNG unavailable");
+        if (!modal.open || !progress.isConnected) return;
+        const link = URL.createObjectURL(blob);
+        modal.addEventListener("close", () => URL.revokeObjectURL(link), {
+          once: true,
+        });
+        progress.outerHTML = `<img class="still" alt="Captured battle" src="${link}"><footer><span>${canvas.width} × ${canvas.height}</span><a class="gold save" download="War-${maps[map]}-${time.toFixed(2)}s.png" href="${link}">${icon("download")} Save PNG</a></footer>`;
+        refresh();
+      } catch {
+        progress.textContent =
+          "Couldn’t capture the scene. Lower the graphics preset and try again.";
+      }
+    }),
+  );
+}
 function panel(s: number) {
   return `<section id="army${s}" class="army team${s} ${mobileTeam === s ? "open" : ""}">
  <div class="team-head">${shield(s)}<h2>${names[s]} Army</h2><span class="total">${icon("users")}<b id="count${s}">${sum(armies[s])}</b></span><span class="small">${btn("close-team", "x", "Close army")}</span></div>
@@ -169,7 +245,7 @@ function playback() {
 }
 function paint() {
   $("#ui").innerHTML =
-    `<div class="logo">WAR</div><div id="tools">${btn("home", "rotate-ccw", "Reset camera (R)")}${btn("music", "music", "Toggle music")}${btn("sound", soundOn() ? "volume-2" : "volume-x", "Toggle sound")}${btn("help", "circle-help", "How to play")}${document.fullscreenEnabled ? btn("full", document.fullscreenElement ? "minimize" : "maximize", "Toggle fullscreen") : ""}</div>` +
+    `<div class="logo">WAR</div><div id="tools">${btn("graphics", "sliders-horizontal", "Graphics and photo mode (G)")}${btn("home", "rotate-ccw", "Reset camera (R)")}${btn("music", "music", "Toggle music")}${btn("sound", soundOn() ? "volume-2" : "volume-x", "Toggle sound")}${btn("help", "circle-help", "How to play")}${document.fullscreenEnabled ? btn("full", document.fullscreenElement ? "minimize" : "maximize", "Toggle fullscreen") : ""}</div>` +
     (replay ? playback() : setup());
   audioButtons();
   if (!replay) validate();
@@ -556,6 +632,26 @@ document.addEventListener("click", (e) => {
   unlock();
   if (cmd !== "sound") sfx(-2);
   switch (cmd) {
+    case "light":
+      view.changeLight(a === "dusk");
+      localStorage.setItem("war-light", a);
+      modal
+        .querySelectorAll(".lighting button")
+        .forEach((el, i) =>
+          el.setAttribute("aria-pressed", String(i === view.dusk.value)),
+        );
+      break;
+    case "graphics":
+      graphics();
+      break;
+    case "photo":
+      photo();
+      break;
+    case "grade":
+      view.setQuality(s);
+      localStorage.setItem("war-quality", String(view.quality()));
+      describeQuality();
+      break;
     case "combo":
       nextCombo();
       break;
@@ -590,7 +686,7 @@ document.addEventListener("click", (e) => {
       if (replay) play(false);
       show(
         "How to play",
-        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix ${types.length} types, or roll the dice for a surprise army. Search by name or power. Select a faction to add every member at once. Matchups opens full-team battles or lets you compare any two opponents and load a duel. The cards show base damage before counters, buffs and dodges. Strong characters use their usual forms, without one-off power boosts. Cross-universe scaling is estimated. Restore armies brings back your earlier lineup. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press V or tap the tracked portrait for a close-up. Repeat to cycle living fighters. In close-up, the Star Wars and Mercenary portraits show the current combat state. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Next combo (J) tracks the next exchange, including team attacks and rescues. Next impact (I) moves the camera to a collapse or explosion. Pause first to inspect the impact frame. C returns to the cinematic camera. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
+        `<div class="help"><h3>Build your armies</h3><p>Choose Desert, Snow or Jungle. Click Add unit to mix ${types.length} types, or roll the dice for a surprise army. Search by name or power. Select a faction to add every member at once. Matchups opens full-team battles or lets you compare any two opponents and load a duel. The cards show base damage before counters, buffs and dodges. Strong characters use their usual forms, without one-off power boosts. Cross-universe scaling is estimated. Restore armies brings back your earlier lineup. Type a quantity or use + and −. Each side can bring 100 units.</p><h3>Explore the battlefield</h3><p>Press C for a moving cinematic view. Drag to take over and orbit. Use WASD or right drag to pan. Scroll to zoom. On touchscreens, drag with one finger or pinch and pan with two. Double-click a fighter to follow it, or press F to follow a random unit. Press V or tap the tracked portrait for a close-up. Repeat to cycle living fighters. In close-up, the Star Wars and Mercenary portraits show the current combat state. Press R to reset the view.</p><h3>Watch the fight</h3><p>Last army standing wins. Space pauses or resumes. Use the timeline or arrow keys to rewind and skip ahead, and the speed menu for slow motion. Next combo (J) tracks the next exchange, including team attacks and rescues. Next impact (I) moves the camera to a collapse or explosion. Pause first to inspect the impact frame. C returns to the cinematic camera. Press G for graphics presets, exposure and focus blur. Press P to pause and capture a clean PNG. Setup takes you back to your armies. The music note switches the soundtrack on or off. The speaker mutes all audio.</p><p>Contains stylized blood and dismemberment.</p></div>`,
       );
       break;
     case "close":
@@ -787,6 +883,9 @@ window.addEventListener("keydown", (e) => {
     (e.target instanceof HTMLInputElement && e.target.type !== "range")
   )
     return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key.toLowerCase() === "g") return graphics();
+  if (e.key.toLowerCase() === "p") return photo();
   if (e.key.toLowerCase() === "f") view.focus();
   if (e.key.toLowerCase() === "r") view.home();
   if (!replay) return;
@@ -819,6 +918,33 @@ function tick(now: number) {
     if (time === replay.duration) play(false);
   }
   const total = view.render(replay ? time : idle, replay, delta);
+  if (modal.open) {
+    const sample = modal.querySelector<HTMLCanvasElement>("#sample");
+    if (sample) {
+      const ctx = sample.getContext("2d")!;
+      const z = Math.min(
+        sample.width / field.width,
+        sample.height / field.height,
+      );
+      const w = field.width * z,
+        h = field.height * z;
+      ctx.clearRect(0, 0, sample.width, sample.height);
+      ctx.drawImage(
+        field,
+        (sample.width - w) / 2,
+        (sample.height - h) / 2,
+        w,
+        h,
+      );
+      const pipeline =
+        view.quality() > 0 && field.dataset.atmosphere === "WebGPU"
+          ? "WebGPU atmosphere"
+          : "WebGL";
+      const label = `${pipeline} · ${field.width} × ${field.height}`;
+      if ($("#pipeline").textContent !== label)
+        $("#pipeline").textContent = label;
+    }
+  }
   mix(replay, units, before, time, speed, view.camera, playing);
   if (replay) {
     $("[data-cmd=cinema]").setAttribute(

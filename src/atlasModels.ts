@@ -154,18 +154,34 @@ export function atlasModel(k: number, distant = false) {
     [0.99, m + 0.028, 0.147],
     [1.057, m + 0.021, 0.15],
   ]);
-  g.rod(
-    is(
-      "spidey panther flash tony bruce steve scott vader maul luke ventress ahsoka kenobi wade slade",
-    )
-      ? body
-      : skin,
-    [0, 1.56, 0],
-    [0, 1.746, 0],
-    0.097 * b,
-    0.087,
-    14,
+  const collar = is(
+    "spidey panther flash tony bruce steve scott vader maul luke ventress ahsoka kenobi wade slade",
   );
+  const throat = collar ? body : "!" + skin;
+  const neck = slim ? 0.068 : 0.083;
+  g.shell(
+    throat,
+    [
+      [1.591, 0.139 * b, 0.096, 0, -0.007],
+      [1.633, 0.097 * b, 0.086, 0, -0.009],
+      [1.671, neck * b, 0.077, 0, -0.014],
+      [1.704, neck * b, 0.078, 0, -0.005],
+      [1.748, neck * 1.05 * b, 0.088, 0, 0.003],
+      [1.79, neck * 0.76 * b, 0.071, 0, 0.009],
+    ],
+    24,
+  );
+  if (!collar)
+    for (const s of [-1, 1]) {
+      g.rod(
+        throat,
+        [s * 0.023, 1.63, 0.065],
+        [s * neck * 0.91 * b, 1.753, -0.002],
+        0.012,
+        0.018,
+        9,
+      );
+    }
   if (cape)
     g.fabric(
       cape,
@@ -193,7 +209,13 @@ export function atlasModel(k: number, distant = false) {
     g.part = s < 0 ? 2 : 3;
     g.arm(
       arm === skin ? "!" + arm : arm,
-      is("logan jean") ? B : id === "tony" ? body : arm,
+      is("logan jean")
+        ? B
+        : id === "tony"
+          ? body
+          : arm === skin
+            ? "!" + skin
+            : arm,
       x,
       bulk,
     );

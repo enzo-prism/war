@@ -101,7 +101,16 @@ function groom(g: Form, id: string, hair: string, width: number) {
         const a = (Math.PI * j) / 24,
           s = Math.sin(a),
           c = Math.cos(a);
-        const low = 1.809 + 0.125 * c + 0.004 * Math.cos(a * 7);
+        const low =
+          (long || id === "mark" || id === "dark"
+            ? 1.84 + 0.094 * c
+            : 1.862 + 0.072 * c) +
+          0.006 * Math.cos(a * 7) +
+          0.003 * Math.sin(a * 21);
+        const nape =
+          Math.max(0, -c) *
+          (1 - f) ** 3 *
+          (id === "mark" || id === "dark" ? 0.53 : 1);
         const y = low + (2.006 + height * 0.35 - low) * f;
         const t = Math.sqrt(
           Math.max(
@@ -111,13 +120,41 @@ function groom(g: Form, id: string, hair: string, width: number) {
         );
         g.vertex(
           shade(hair, 0.85),
-          w * 1.08 * s * t,
+          w * (1.044 - 0.21 * nape) * s * t,
           y,
-          -0.014 + 0.149 * c * t,
+          -0.013 + (0.143 - 0.047 * nape) * c * t,
         );
         g.surface(j / 48, f, 0, 0);
       }
       if (i) g.strip(k + (i - 1) * 48, 48);
+    }
+    // Thin flyaways and a scalloped edge break up the outline of the main locks.
+    for (let j = 0; j < 86; j++) {
+      const a = j * 2.39996,
+        x = Math.cos(a),
+        h = Math.sin(j * 13.6),
+        v = Math.sin(j * 33.45);
+      const y = 1.944 - Math.abs(x) * 0.032 + 0.009 * v;
+      const sweep = is("kal nolan anissa eve kara") ? -0.038 : 0.012 * x;
+      lock(
+        g,
+        shade(hair, 1.19 + 0.39 * h),
+        [x * w, y, 0.113 - 0.053 * x * x],
+        [
+          x * w * 1.09 + sweep,
+          2.037 + height * 1.39 - 0.056 * x * x + 0.015 * h,
+          0.122 + 0.025 * v,
+        ],
+        [
+          x * w * 0.71 + sweep * 0.44,
+          1.958 + (high ? 0.056 : 0) - 0.052 * x * x + 0.014 * h,
+          -0.141 - 0.012 * v,
+        ],
+        0.0016 + 0.00072 * h,
+        0.00014,
+        j * 0.324,
+        9,
+      );
     }
     for (let j = -22; j <= 22; j++) {
       const x = j / 22,
@@ -139,8 +176,8 @@ function groom(g: Form, id: string, hair: string, width: number) {
         ],
         [
           w * x * 0.88 + sweep * 0.4,
-          1.909 + (high ? 0.1 : 0.013) - l * 0.064 + salt * 0.008,
-          -0.144 - 0.019 * salt,
+          1.912 + (high ? 0.058 : 0.013) - l * 0.064 + salt * 0.008,
+          -0.137 - 0.012 * salt + 0.043 * l * l,
         ],
         0.014 + 0.003 * salt,
         0.00065,
@@ -179,21 +216,29 @@ function groom(g: Form, id: string, hair: string, width: number) {
         );
     }
     if (long)
-      for (let j = 0; j < 18; j++) {
-        const t = j / 17;
+      for (let j = 0; j < 55; j++) {
+        const t = (j % 18) / 17;
+        const loose = j >= 18,
+          phase = Math.sin(j * 12.33),
+          curl = Math.cos(j * 5.81);
         lock(
           g,
           hair,
           [s * w * t, 1.976 - 0.076 * t, -0.064 + 0.05 * t],
-          [s * (0.11 + 0.057 * t), 1.92, -0.27 + 0.29 * t],
           [
-            s * (0.135 + 0.042 * t),
-            1.46 + 0.095 * Math.sin(j * 41) + 0.13 * Number(id === "widow"),
-            -0.21 + 0.25 * t,
+            s * (0.11 + 0.057 * t + 0.023 * phase),
+            1.92 + 0.05 * curl,
+            -0.27 + 0.29 * t + 0.045 * phase,
           ],
-          0.029,
-          0.003,
+          [
+            s * (0.135 + 0.042 * t + 0.024 * curl),
+            1.46 + 0.095 * Math.sin(j * 41) + 0.13 * Number(id === "widow"),
+            -0.21 + 0.25 * t + 0.046 * phase,
+          ],
+          loose ? 0.0031 : 0.023,
+          loose ? 0.00034 : 0.0016,
           j * 0.234,
+          10,
         );
       }
     if (is("nolan thragg kregg vidor conquest lucan argall thaedus kenobi")) {
@@ -395,6 +440,7 @@ export function portrait(
         );
       } else {
         g.egg("@e4dcd0", cx, 1.858, 0.098, 0.164 * sx, 0.0197, 0.021);
+        const iris = g.pos.length / 3;
         g.egg("@13131b", cx, 1.858, 0.118, 0.0083, 0.0083, 0.002);
         g.egg(
           "@" + (is("kal eve diana kara") ? "377a88" : "70452c"),
@@ -406,7 +452,23 @@ export function portrait(
           0.0015,
         );
         g.egg("@0d0a0b", cx, 1.858, 0.12, 0.0038, 0.0038, 0.001);
-        g.egg("+fff5e6", cx - 0.002, 1.861, 0.121, 0.0014, 0.0014, 0.0006);
+        for (let i = iris; i < g.pos.length / 3; i++) {
+          g.detail[4 * i] = (g.pos[3 * i] - cx) / 0.0083;
+          g.detail[4 * i + 1] = (g.pos[3 * i + 1] - 1.858) / 0.0083;
+          g.detail[4 * i + 2] = 2;
+        }
+        // Slightly raised limbal rim and eyelid margin.
+        for (let n = 0; n < 7; n++) {
+          const edge = (j: number): Point => {
+            const u = j / 7;
+            return [
+              cx + (u - 0.5) * 0.035,
+              1.858 + 0.0068 * Math.sin(u * Math.PI),
+              0.119 - 0.009 * (2 * u - 1) ** 2,
+            ];
+          };
+          g.rod("~352322", edge(n), edge(n + 1), 0.00076, 0.00064, 5);
+        }
       }
       if (!is("vision jonn"))
         for (let j = 0; j < 7; j++) {

@@ -1,3 +1,5 @@
+import { weatherParticles } from "./particles";
+import { disturbance, understory } from "./disturbance";
 import { excavate } from "./ground";
 import type { Replay } from "./battle";
 import * as T from "three";
@@ -14,7 +16,12 @@ function groundTexture(id: string, normal = false) {
   if (!normal) tex.colorSpace = T.SRGBColorSpace;
   return tex;
 }
-export function landscape(idx: number, scene: T.Scene) {
+export function landscape(
+  idx: number,
+  scene: T.Scene,
+  dusk: { value: number },
+  solar: { value: T.Vector3 },
+) {
   const random = seeded(82 + idx),
     rand = (n = 1) => random() * n;
   const world = new T.Group(),
@@ -41,18 +48,28 @@ export function landscape(idx: number, scene: T.Scene) {
           depthWrite: false,
           uniforms: {
             sky: { value: tex },
+            dusk,
+            solar,
             tint: { value: new T.Color(haze) },
             shift: { value: jungle ? 0.097 : snow ? 0.138 : 0.157 },
           },
           vertexShader: `varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-          fragmentShader: `varying vec3 d;uniform sampler2D sky;uniform vec3 tint;uniform float shift;
+          fragmentShader: `varying vec3 d;uniform sampler2D sky;uniform vec3 tint,solar;uniform float shift,dusk;
     void main(){
       vec3 v=normalize(d);
       vec2 uv=vec2(.5+atan(v.z,v.x)/6.283185,.5+asin(min(.999,v.y+shift))/3.14159);
       vec3 col=texture2D(sky,uv).rgb;
       ${snow ? "col=mix(vec3(.59,.73,.91),col,.43);" : ""}
-      float halo=max(0.,dot(v,normalize(vec3(-.47,.17,-1.))));
+      float halo=max(0.,dot(v,solar));
       gl_FragColor=vec4(mix(tint,col*1.2,smoothstep(-.07,.072,v.y))+vec3(1.,.71,.39)*(pow(halo,22.)*.43+pow(halo,310.)*.87+smoothstep(.99979,.99989,halo)*6.),1.);
+      if(dusk>.5){
+        float mask=smoothstep(.18,.87,dot(col,vec3(.36,.54,.10)));
+        vec3 horizon=mix(vec3(.91,.233,.092),vec3(.078,.107,.24),smoothstep(-.04,.35,v.y));
+        vec3 base=mix(vec3(.075,.106,.16),col*vec3(.145,.19,.32),smoothstep(-.07,.09,v.y));
+        vec3 evening=mix(base,horizon*(.47+.42*col),mask);
+        evening+=vec3(1.,.35,.062)*(.9*pow(halo,13.)+1.78*pow(halo,103.)+12.*smoothstep(.99929,.99976,halo));
+        gl_FragColor.rgb=evening;
+      }
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
@@ -80,7 +97,10 @@ export function landscape(idx: number, scene: T.Scene) {
     groundTexture(stone + "-nor_gl", true),
   ];
   mat.normalScale.setScalar(snow ? 0.79 : 1.15);
-  surface(mat, idx, layers[0], layers[1], time);
+  const wind = disturbance();
+  surface(mat, idx, layers[0], layers[1], wind.texture, time);
+  const leaves = understory(idx, wind.texture, time);
+  world.add(leaves);
 
   const g = new T.PlaneGeometry(310, 310, 250, 250).rotateX(-Math.PI / 2);
   const p = g.attributes.position,
@@ -210,22 +230,8 @@ export function landscape(idx: number, scene: T.Scene) {
     item.receiveShadow = true;
     props.add(item);
   });
-  const dust = new T.BufferGeometry(),
-    v: number[] = [];
-  for (let i = 0; i < (snow ? 1300 : 190); i++)
-    v.push(rand(52) - 26, rand(19), rand(45) - 22);
-  dust.setAttribute("position", new T.Float32BufferAttribute(v, 3));
-  const flecks = new T.Points(
-    dust,
-    new T.PointsMaterial({
-      size: snow ? 0.052 : 0.031,
-      color: snow ? "white" : "#ffdfa4",
-      transparent: true,
-      opacity: 0.65,
-      depthWrite: false,
-    }),
-  );
-  world.add(flecks);
+  const air = weatherParticles(idx, time, wind.texture);
+  world.add(air.mesh);
   scene.add(world);
   return {
     ready: Promise.all(tasks),
@@ -238,16 +244,14 @@ export function landscape(idx: number, scene: T.Scene) {
       mat.normalMap!.repeat.setScalar(37 * n);
       scene.fog = new T.Fog(haze, 31 * n, (jungle ? 90 : 140) * n);
     },
-    animate(t: number, replay?: Replay) {
+    animate(t: number, replay?: Replay, quality = 2) {
+      leaves.count = Math.floor(
+        leaves.instanceMatrix.count * [0.13, 0.56, 0.9, 1][quality],
+      );
+      wind.update(t, replay);
       deform(replay, t, floor.scale.x);
       time.value = t;
-      flecks.position.x = Math.sin(t * 0.31) * 2;
-      flecks.position.y = snow ? 0 : Math.sin(t * 0.57);
-      if (snow) {
-        for (let i = 0; i < v.length; i += 3)
-          dust.attributes.position.setY(i / 3, (v[i + 1] - (t % 19) + 19) % 19);
-        dust.attributes.position.needsUpdate = true;
-      }
+      air.update(t, quality, replay);
     },
     dispose() {
       disposed = true;
@@ -260,14 +264,17 @@ export function landscape(idx: number, scene: T.Scene) {
       scene.environment = null;
       mat.map?.dispose();
       mat.normalMap?.dispose();
+      wind.texture.dispose();
+      leaves.geometry.dispose();
+      leaves.material.dispose();
+      leaves.dispose();
       grass.geometry.dispose();
       pebble.dispose();
       layers.forEach((l) => l.dispose());
       sky.dispose();
       mat.dispose();
       g.dispose();
-      dust.dispose();
-      flecks.material.dispose();
+      air.dispose();
       props.children.forEach((o) => {
         const m = o as T.InstancedMesh;
         (m.material as T.Material).dispose();

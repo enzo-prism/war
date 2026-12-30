@@ -79,6 +79,8 @@ Try sending Anissa after a firing line, keeping Argall close to your front rank 
 | Follow a random living fighter | F or the crosshair |
 | Inspect and cycle living fighters | V or tap the portrait while following |
 | Cinematic camera | C or the clapperboard. Drag, zoom or use WASD to take control. |
+| Graphics, lighting and photo mode | G or the sliders button |
+| Pause and capture a clean PNG during replay | P |
 | Music | Music note in the upper right |
 | Mute all audio | Speaker in the upper right |
 | Reset camera | R or the circular arrow |
@@ -90,6 +92,19 @@ Try sending Anissa after a firing line, keeping Argall close to your front rank 
 The cinematic camera starts automatically unless you switch it off or request reduced motion on your device. The soundtrack starts after interaction and plays independently of replay speed. Pausing and seeking silence the fight effects.
 
 Contains stylized blood, dismemberment and explosions. Requires a modern WebGL 2 browser. Runs locally in the browser with no account, database or API key.
+
+## Lighting and photo mode
+
+Start [a desert duel at dusk](https://war-battlefield.vercel.app/?duel=diana,kara&map=desert&seed=2223&light=dusk&quality=3) or [the jungle relay](https://war-battlefield.vercel.app/?match=relay&map=jungle&seed=2223&light=day). Pause near 1.5 seconds, orbit the pair, then open **Graphics** to compare the light, exposure and depth of field on the same frame. **Capture frame** averages eight subpixel samples and saves a PNG without the controls. This uses the live raster shaders. The long edge is capped at 2560 px on desktop and 1920 px on narrow screens, with a total budget of 4.6 megapixels.
+
+| Preset | Shadow map | Rendering |
+| --- | --- | --- |
+| Performance (0) | 1024² | Fewer plants, no volume pass |
+| High (1) | 1536² | Color bounce and ten volume steps per ray |
+| Ultra (2) | 2048² | Sixteen volume steps and local reflections on ice |
+| Cinematic (3) | 3072² | Twenty-eight steps, higher internal resolution and denser lighting samples |
+
+The preset and time of day persist on this device. Override either in a link with `quality=0` through `quality=3` and `light=day` or `light=dusk`. Internal resolution adapts to frame rate. Devices without floating-point render targets use direct WebGL 2 rendering.
 
 ## Development
 
@@ -103,6 +118,20 @@ npm run build
 ```
 
 Deploy the generated `dist` directory as a static site. Vercel can import the repository using its Vite preset.
+
+## Graphics benchmark
+
+Run `npm run dev`, then `npm run benchmark` in another terminal with Chrome installed. For another deployment or output directory, run e.g. `npm run benchmark -- "https://war-battlefield.vercel.app/?quality=3&light=dusk" benchmarks/dusk`. Every run saves four PNGs and a JSON report. Use separate directories for comparisons.
+
+The 1280 × 800 run uses seed 2223. It inspects the jungle duel at 0.43 s, the four-fighter relay at 1.75 s, a jungle collapse at 2.41 s and a 100 vs 100 desert battle at 2.17 s. After warmup it samples 120 animation frame intervals at 0.1× replay speed. Compare frame pacing, buffer resolution and browser version together. The refresh rate can cap the result.
+
+Add `profile=1` to any replay URL to enable GPU timing where available. Inspect `document.querySelector("#field").dataset` for the active atmosphere backend and rolling GPU medians in milliseconds. The scene measurement includes shadows and transparent effects. Lighting, bloom and lens processing have separate queries. These timings exclude CPU work and can overlap on tiled GPUs.
+
+## Rendering architecture
+
+- WebGL 2 draws each frame to preserve the custom rigging, damage and depth shaders. The [Three.js migration guide](https://threejs.org/manual/pages/webgpurenderer) describes the shader port a renderer replacement would require. On supporting devices `src/weather.ts` runs WGSL compute once to bake a 64³ volume. A deterministic 32³ CPU field covers startup and devices without WebGPU. Add `nogpu=1` to exercise this fallback.
+- `src/radiance.ts` marches camera rays through moving air and samples the sun shadow map, local lights and destruction plumes. A depth-aware resolve limits bleed across silhouettes. Diffuse bounce and ice reflections sample visible surfaces, so offscreen objects cannot contribute to those effects.
+- `src/disturbance.ts` rebuilds ground pressure from recent replay frames and impacts. Grass, ground shading and the airborne particles in `src/particles.ts` share this field. Scrubbing rebuilds tracks without accumulating history from the future.
 
 ## How the simulation works
 

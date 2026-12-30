@@ -1,4 +1,5 @@
 import * as T from "three";
+import { span } from "./disturbance";
 import { seeded } from "./battle.ts";
 
 const noise = `
@@ -14,11 +15,13 @@ export function surface(
   idx: number,
   color: T.Texture,
   normals: T.Texture,
+  field: T.Texture,
   time: { value: number },
 ) {
   mat.customProgramCacheKey = () => "floor" + idx;
   mat.onBeforeCompile = (s) => {
     s.uniforms.drift = time;
+    s.uniforms.tracks = { value: field };
     s.vertexShader =
       "varying vec2 floorPos;\n" +
       s.vertexShader.replace(
@@ -32,7 +35,7 @@ export function surface(
     s.fragmentShader =
       noise +
       `
-   uniform sampler2D detail,rough;
+   uniform sampler2D detail,rough,tracks;
    uniform float drift;
   ` +
       s.fragmentShader
@@ -40,6 +43,8 @@ export function surface(
           "#include <map_fragment>",
           `
     #include <map_fragment>
+    vec2 footprintUV=.5+floorPos/${span.toFixed(1)};
+    vec4 printField=texture2D(tracks,footprintUV);
     vec2 q=vMapUv*8.;
     float ridge=terrainNoise(q*.22);
     float dust=terrainNoise(q*1.59+ridge);
@@ -58,6 +63,9 @@ export function surface(
     ${idx === 1 ? "blend=(1.-smoothstep(.41,.49,abs(lane)))*(.34+.45*blend);" : ""}
     patchColor*=${["vec3(1.12,.72,.59)", "vec3(.83,.95,1.1)", "vec3(.78,.94,.68)"][idx]};
     diffuseColor.rgb=mix(diffuseColor.rgb,patchColor,blend);
+    float stamp=printField.r*(.71+.29*dust);
+    diffuseColor.rgb*=1.-stamp*${idx === 1 ? ".28" : ".37"};
+    diffuseColor.rgb+=printField.a*stamp*vec3(.045,.028,.013);
     float cloud=terrainNoise(q*.073+vec2(drift*.029,1.));
     diffuseColor.rgb*=mix(.74,1.14,smoothstep(.24,.71,cloud))*(.75+.38*ridge+.14*dust);
    `,
@@ -70,6 +78,11 @@ export function surface(
     vec3 grit=texture2D(rough,patchUV).xyz*2.-1.;
     mapN=normalize(mix(mapN,grit,blend));
     mapN.xy*=normalScale;
+    vec2 off=vec2(.00195,0.);
+    vec2 rim=vec2(texture2D(tracks,footprintUV+off).r-texture2D(tracks,footprintUV-off).r,
+                 texture2D(tracks,footprintUV+off.yx).r-texture2D(tracks,footprintUV-off.yx).r);
+    mapN.xy+=vec2(rim.x,-rim.y)*.52;
+    roughnessFactor=clamp(roughnessFactor-.32*stamp${idx === 1 ? "-.26*ridge" : ""},.23,1.);
    `,
           ),
         );

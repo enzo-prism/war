@@ -160,23 +160,51 @@ export class Form {
       z: number,
     ): Ring => [y, w * b, d * b, x + side * offset * b, z];
     const boundary = row(1.443, 0.108, 0.119, -0.003, -0.003);
-    this.shell(c, [
-      row(1.148, 0.04, 0.05, 0, -0.009),
-      row(1.182, 0.073, 0.076, 0.002, -0.009),
-      row(1.228, 0.081, 0.087, 0.006, -0.007),
-      row(1.279, 0.087, 0.103, 0.008, 0.005),
-      row(1.341, 0.097, 0.116, 0.004, 0.009),
-      row(1.389, 0.095, 0.112, -0.002, 0.006),
-      boundary,
-    ]);
-    this.shell(cap, [
-      boundary,
-      row(1.49, 0.119, 0.124, -0.009, -0.004),
-      row(1.538, 0.117, 0.114, -0.012, -0.005),
-      row(1.58, 0.096, 0.093, -0.019, -0.006),
-      row(1.609, 0.063, 0.068, -0.031, -0.006),
-      row(1.626, 0.007, 0.013, -0.049, -0.006),
-    ]);
+    const base = this.pos.length / 3;
+    this.shell(
+      c,
+      [
+        row(1.148, 0.04, 0.05, 0, -0.009),
+        row(1.182, 0.073, 0.076, 0.002, -0.009),
+        row(1.228, 0.081, 0.087, 0.006, -0.007),
+        row(1.279, 0.087, 0.103, 0.008, 0.005),
+        row(1.341, 0.097, 0.116, 0.004, 0.009),
+        row(1.389, 0.095, 0.112, -0.002, 0.006),
+        boundary,
+      ],
+      24,
+    );
+    this.shell(
+      cap,
+      [
+        boundary,
+        row(1.49, 0.119, 0.124, -0.009, -0.004),
+        row(1.538, 0.117, 0.114, -0.012, -0.005),
+        row(1.58, 0.096, 0.093, -0.019, -0.006),
+        row(1.609, 0.063, 0.068, -0.031, -0.006),
+        row(1.626, 0.007, 0.013, -0.049, -0.006),
+      ],
+      24,
+    );
+    // Separate the triceps, biceps and deltoid insertions. Maintain the
+    // cross section where the upper arm meets the elbow.
+    for (let j = base * 3; j < this.pos.length; j += 3) {
+      const y = this.pos[j + 1],
+        dx = this.pos[j] - x,
+        z = this.pos[j + 2];
+      const peak = (center: number, width: number) =>
+        Math.exp(-(((y - center) / width) ** 2));
+      const split = Math.exp(-((z * z) / 0.00055));
+      const flex = peak(1.335, 0.093);
+      this.pos[j] =
+        x +
+        dx *
+          (0.95 + (0.058 - 0.148 * split) * flex + 0.079 * peak(1.518, 0.072));
+      this.pos[j + 2] *=
+        0.945 +
+        (z > 0 ? 0.14 : 0.06) * flex -
+        0.094 * peak(1.428 + 0.058 * side * dx, 0.03);
+    }
   }
   bootDetails(c: string, x: number, b: number) {
     this.shell(c, [

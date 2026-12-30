@@ -110,10 +110,33 @@ export function championRig(
     if(part==1){
       float blink=max(.56*trauma.x,max(action.w,1.-14.*abs(mod(clock+abs(action.y)*.76+grip.x*.21,3.46)-1.7)));
       float strain=clamp(blend*(.34*abs(rear.z)+.48*abs(core.x))+.76*attack+.58*max(0.,-gesture.w)+.18*wind+.27*hurt,0.,1.);
-      p.y+=loc*(detail.z*max(blink,.56*strain)+detail.w*strain);
-      p.z+=loc*(detail.w*.55*strain-detail.z*.13*blink);
+      if(section.y==5.&&detail.z>1.){
+        float focus=sin(clock*1.3+action.y)+.19*sin(clock*9.1);
+        p.x+=loc*.00154*focus;
+        p.y+=loc*(.00053*cos(clock*2.4)+.0012*wind);
+        p.z-=loc*.009*blink;
+      }else{
+        p.y+=loc*(detail.z*max(blink,.56*strain)+detail.w*strain);
+        p.z+=loc*(detail.w*.55*strain-detail.z*.13*blink);
+      }
+      if(section.y==3.){
+        // Cheek compression and brow tension are spatially separated.
+        float cheek=exp(-dot((position.yz-vec2(1.83,.104))*vec2(46.,34.),(position.yz-vec2(1.83,.104))*vec2(46.,34.)));
+        float brow=1.-smoothstep(.003,.026,abs(position.y-1.886));
+        float front=smoothstep(.045,.111,position.z);
+        p.y+=loc*front*strain*(.0043*cheek-.006*brow);
+        p.x+=loc*cheek*strain*position.x*.046;
+      }
       float jaw=1.-smoothstep(1.73,1.83,position.y);
-      if(section.y==4.)p.y-=loc*strain*jaw*.011;
+      if(section.y==4.){
+        p.y-=loc*strain*jaw*.011;
+        float end=smoothstep(.12,1.,detail.y)*smoothstep(.01,.29,1.86-position.y)*(1.-smoothstep(.051,.103,position.z));
+        float flutter=sin(6.8*clock+detail.x*1.3+position.y*27.);
+        vec2 flow=mix(drape.xy,drape.zw,end);
+        p.x+=loc*end*(.18*flow.x+.021*flutter+.027*idle);
+        p.z-=loc*end*(.24*flow.y+.019*flutter+.041*attack);
+        p.y+=loc*end*(.092*flow.y+.012*flutter);
+      }
     }
     float upper=combo==2.?attack:0.,hook=combo==1.?attack:0.,drive=combo==4.?attack:0.;
     float flight=air*run;
@@ -347,6 +370,8 @@ export function championRig(
         if(failed||(actor==87&&hand>0.&&mode.y<.49))p*=1.-loc;
         p+=gripPoint;
       }
+      float bicep=(1.-smoothstep(.0,.112,abs(position.y-1.33)))*smoothstep(0.,.082,position.z);
+      p.z+=loc*.017*bicep*smoothstep(.5,1.9,-bend);
       vec3 restArm=p-origin;
       p-=origin;
       if(part>=4){
@@ -484,7 +509,17 @@ export function championRig(
      float strand=sin(149.*skinUV.x+.7*sin(skinUV.y*9.))*sin(235.*skinUV.x+5.*skinUV.y);
      if(hair>.5)diffuseColor.rgb*=.85+.46*strand;
 
-     float roughnessFactor=mix(.61,.315,metal);
+     float roughnessFactor=mix(.58,.265,metal);
+     float fresnel=1.-clamp(abs(dot(normalize(vNormal),normalize(vViewPosition))),0.,1.);
+     float silk=pow(fresnel,3.);
+     if(eye>.5&&length(skinUV)>.0001){
+       vec2 iris=skinUV-.064*normalize(vViewPosition).xy;
+       float a=atan(iris.y,iris.x),r=length(iris);
+       diffuseColor.rgb*=.89+.33*sin(37.*a+2.*sin(a*11.)+r*6.);
+       diffuseColor.rgb*=.22+.84*smoothstep(.35,.49,r)*(1.-smoothstep(.74,.98,r));
+       float glint=1.-smoothstep(.02,.195,length(iris-vec2(-.24,.36)));
+       totalEmissiveRadiance+=vec3(3.4,3.57,3.91)*glint+.13*silk;
+     }
      vec3 cell=fract(floor(fiber*323.)*.103);
      cell+=dot(cell,cell.zxy+19.1);float grain=fract((cell.x+cell.y)*cell.z);
      float fine=1.-smoothstep(.001,.012,length(fwidth(fiber)));
@@ -499,12 +534,25 @@ export function championRig(
      float fuzz=sin(uv.x*66.)*sin(uv.y*31.)*sin(fiber.z*49.);
      float seam=1.-smoothstep(.0,.007,abs(abs(fiber.x)-(.126+.022*sin(fiber.y*12.))));
      seam*=smoothstep(1.02,1.19,fiber.y)*(1.-smoothstep(1.5,1.6,fiber.y));
+     // Rolled sleeve hems and stitching follow the undeformed surface.
+     float sleeve=step(1.5,sectionId)*(1.-step(5.5,sectionId));
+     float stitchDistance=abs(fiber.y-(1.216+.026*sin(fiber.x*19.+fiber.z*12.)));
+     float thread=smoothstep(.15,.59,sin((fiber.x+fiber.z)*532.))*fine;
+     float hem=(1.-smoothstep(.002,.009,stitchDistance))*sleeve;
+     float piping=smoothstep(.002,.004,stitchDistance)*(1.-smoothstep(.005,.009,stitchDistance))*sleeve;
+     diffuseColor.rgb*=1.+cloth*(-.44*hem+.58*piping*(.38+.62*thread));
      float residue=1.-smoothstep(.045,.54,fiber.y+.054*fuzz);
      diffuseColor.rgb*=.86+cloth*(.094*weave*fine-.115*fold-.23*seam)+.047*fuzz;
      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.15,.087,.057),residue*(.22+.14*grain));
      roughnessFactor+=.08*fuzz+.092*residue+.036*weave*fine*cloth;
-     roughnessFactor=mix(roughnessFactor,.51+.082*grain,skin);
-     roughnessFactor=mix(roughnessFactor,.58+.11*strand,hair);
+     float pore=sin(fiber.y*1831.+sin(fiber.x*543.)+sin(fiber.z*933.))*sin(fiber.x*1622.+.9*sin(733.*fiber.z));
+     float bloodFlow=smoothstep(.049,.105,fiber.z)*(1.-smoothstep(.016,.071,abs(fiber.y-1.817)));
+     float wrinkles=sin(fiber.y*708.+sin(fiber.x*73.)+sin(fiber.x*114.))*(1.-smoothstep(.012,.035,abs(fiber.y-1.91)));
+     diffuseColor.rgb*=mix(vec3(1.),vec3(1.075,.87,.811),bloodFlow*skin);
+     float enamel=metal*.54+cloth*.18;
+     diffuseColor.rgb+=enamel*silk*vec3(.18,.21,.25);
+     roughnessFactor=mix(roughnessFactor,.47+.048*grain-.071*bloodFlow,skin);
+     roughnessFactor=mix(roughnessFactor,.41+.088*strand,hair);
      roughnessFactor=mix(roughnessFactor,.19,eye);
      vec4 trauma=evidence(fiber);
      float breach=trauma.w;
@@ -554,14 +602,28 @@ export function championRig(
           #include <normal_fragment_maps>
           // Surface gradient in view space, derived from the bind pose
           // so weave, scuffs and folds follow articulation without UV swim.
-          float heightField=-.009*breach-.005*trauma.y+.00037*hair*strand+cloth*(.00016*weave*fine-.00084*fold-.00064*seam)+.000081*grain*fine+.0004*fuzz;
+          float heightField=skin*fine*(.000041*pore+.00006*wrinkles)-.009*breach-.005*trauma.y+.00037*hair*strand+cloth*(.00016*weave*fine-.0013*fold-.00064*seam+.0017*hem+.00061*piping)+.000081*grain*fine+.0004*fuzz;
           vec3 vx=dFdx(-vViewPosition),vy=dFdy(-vViewPosition);
           vec3 sx=cross(vy,normal),sy=cross(normal,vx);
           float det=dot(vx,sx);
           vec3 grad=dFdx(heightField)*sx+dFdy(heightField)*sy;
           normal=normalize(normal-sign(det)*grad/max(1.e-7,abs(det)));
           float edge=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
-          totalEmissiveRadiance+=diffuseColor.rgb*skin*(.082+edge*.28)*vec3(1.,.31,.18);
+          vec3 key=normalize(mat3(viewMatrix)*vec3(-.56,.64,-.76));
+          vec3 eyeRay=normalize(vViewPosition);
+          float wrap=clamp((.45+dot(normal,key))/1.45,0.,1.);
+          float back=pow(max(dot(-eyeRay,key),0.),3.);
+          totalEmissiveRadiance+=diffuseColor.rgb*skin*(.084+.15*wrap+.71*edge*(.52+back))*vec3(1.,.43,.24);
+          if(hair>.5){
+            vec3 H=normalize(eyeRay+key);
+            vec3 axis=vx*dFdy(skinUV.x)-vy*dFdx(skinUV.x);
+            vec3 strandDir=normalize(axis+vec3(.0000001));
+            float lobe=dot(H,strandDir);
+            float gleam=pow(max(0.,1.-lobe*lobe),16.);
+            totalEmissiveRadiance+=vec3(.19,.185,.16)*gleam*(.21+.79*wrap)*(.7+.24*strand);
+          }
+          float clothEdge=cloth*(.44+.27*weave*fine)*edge;
+          totalEmissiveRadiance+=clothEdge*(diffuseColor.rgb+.075)*max(0.,dot(key,normal)*.78+.22);
 
           `,
         );
